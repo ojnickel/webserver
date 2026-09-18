@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+
+# Show which LAMP/LEMP stack components are installed and their versions.
+
+find_bin() {
+    local b
+    for b in "$@"; do
+        if command -v "$b" >/dev/null 2>&1; then
+            command -v "$b"
+            return 0
+        fi
+        if [[ -x "/usr/sbin/$b" ]]; then
+            echo "/usr/sbin/$b"
+            return 0
+        fi
+    done
+    return 1
+}
+
+get_version() {
+    local out
+    out=$("$@" 2>&1)
+    # MariaDB client prints its own "Ver 15.1" before the server "Distrib" version
+    if [[ "$out" == *Distrib* ]]; then
+        echo "$out" | sed 's/.*Distrib \([0-9.]*\).*/\1/'
+    else
+        echo "$out" | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1
+    fi
+}
+
+print_row() {
+    printf "%-10s %-10s %s\n" "$1" "$2" "$3"
+}
+
+report() {
+    local name="$1" version_flag="$2" bin
+    shift 2
+    if bin=$(find_bin "$@"); then
+        print_row "$name" "yes" "$(get_version "$bin" "$version_flag")"
+    else
+        print_row "$name" "no" "-"
+    fi
+}
+
+print_row "COMPONENT" "INSTALLED" "VERSION"
+report "nginx"   "-v"        nginx
+report "apache"  "-v"        apache2 httpd
+report "mysql"   "--version" mariadb mysql
+report "php"     "-v"        php
+
+# PHP-FPM binaries are versioned on Ubuntu (php-fpm8.3), plain on Gentoo
+fpm_bin=$(find_bin php-fpm)
+if [[ -z "$fpm_bin" ]]; then
+    fpm_bin=$(ls /usr/sbin/php-fpm* 2>/dev/null | head -1)
+fi
+if [[ -n "$fpm_bin" ]]; then
+    print_row "php-fpm" "yes" "$(get_version "$fpm_bin" "-v")"
+else
+    print_row "php-fpm" "no" "-"
+fi

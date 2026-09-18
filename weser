@@ -16,6 +16,7 @@ usage() {
     echo "  vhost list        List existing virtual hosts"
     echo "  delete vhost      Delete virtual host and its certificate"
     echo "  ssl               Generate SSL certificates"
+    echo "  info              Show installed stack components and versions"
     echo ""
     echo "Examples:"
     echo "  weser lamp                           # Setup LAMP stack"
@@ -23,6 +24,7 @@ usage() {
     echo "  weser vhost list                    # List existing virtual hosts"
     echo "  weser delete vhost -n example.com   # Delete virtual host and cert"
     echo "  weser ssl -d example.com -t 1       # Generate self-signed SSL"
+    echo "  weser info                          # Show installed stack components"
     echo ""
     echo "For command-specific help, use:"
     echo "  weser <command> --help"
@@ -69,6 +71,10 @@ case "$command" in
     ssl)
         check_script_exists "create-ssl-cert.sh"
         exec "$SCRIPT_DIR/src/create-ssl-cert.sh" "$@"
+        ;;
+    info)
+        check_script_exists "stack-info.sh"
+        exec "$SCRIPT_DIR/src/stack-info.sh" "$@"
         ;;
     delete)
         subcommand="${1:-}"
