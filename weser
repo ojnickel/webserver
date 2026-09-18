@@ -13,12 +13,14 @@ usage() {
     echo "  lamp              Setup LAMP (Linux, Apache, MySQL, PHP) stack"
     echo "  lemp              Setup LEMP (Linux, Nginx, MySQL, PHP) stack"
     echo "  vhost             Create virtual host configuration"
+    echo "  vhost list        List existing virtual hosts"
     echo "  delete vhost      Delete virtual host and its certificate"
     echo "  ssl               Generate SSL certificates"
     echo ""
     echo "Examples:"
     echo "  weser lamp                           # Setup LAMP stack"
     echo "  weser vhost -n example.com          # Create virtual host"
+    echo "  weser vhost list                    # List existing virtual hosts"
     echo "  weser delete vhost -n example.com   # Delete virtual host and cert"
     echo "  weser ssl -d example.com -t 1       # Generate self-signed SSL"
     echo ""
@@ -56,6 +58,11 @@ case "$command" in
         exec "$SCRIPT_DIR/src/create-lemp.sh" "$@"
         ;;
     vhost)
+        if [[ "${1:-}" == "list" ]]; then
+            shift
+            check_script_exists "list-vhost.sh"
+            exec "$SCRIPT_DIR/src/list-vhost.sh" "$@"
+        fi
         check_script_exists "create-vhost.sh"
         exec "$SCRIPT_DIR/src/create-vhost.sh" "$@"
         ;;
