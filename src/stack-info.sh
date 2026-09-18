@@ -29,24 +29,36 @@ get_version() {
 }
 
 print_row() {
-    printf "%-10s %-10s %s\n" "$1" "$2" "$3"
+    printf "%-10s %-10s %-10s %s\n" "$1" "$2" "$3" "$4"
+}
+
+is_running() {
+    local p
+    for p in $1; do
+        if pgrep -x "$p" >/dev/null 2>&1; then
+            echo "yes"
+            return
+        fi
+    done
+    echo "no"
 }
 
 report() {
-    local name="$1" version_flag="$2" bin
-    shift 2
+    local name="$1" version_flag="$2" procs="$3" bin running="-"
+    shift 3
     if bin=$(find_bin "$@"); then
-        print_row "$name" "yes" "$(get_version "$bin" "$version_flag")"
+        [[ -n "$procs" ]] && running=$(is_running "$procs")
+        print_row "$name" "yes" "$running" "$(get_version "$bin" "$version_flag")"
     else
-        print_row "$name" "no" "-"
+        print_row "$name" "no" "-" "-"
     fi
 }
 
-print_row "COMPONENT" "INSTALLED" "VERSION"
-report "nginx"   "-v"        nginx
-report "apache"  "-v"        apache2 httpd
-report "mysql"   "--version" mariadb mysql
-report "php"     "-v"        php
+print_row "COMPONENT" "INSTALLED" "RUNNING" "VERSION"
+report "nginx"   "-v"        "nginx"            nginx
+report "apache"  "-v"        "apache2 httpd"    apache2 httpd
+report "mysql"   "--version" "mariadbd mysqld"  mariadb mysql
+report "php"     "-v"        ""                 php
 
 # PHP-FPM binaries are versioned on Ubuntu (php-fpm8.3), plain on Gentoo
 fpm_bin=$(find_bin php-fpm)
@@ -54,7 +66,7 @@ if [[ -z "$fpm_bin" ]]; then
     fpm_bin=$(ls /usr/sbin/php-fpm* 2>/dev/null | head -1)
 fi
 if [[ -n "$fpm_bin" ]]; then
-    print_row "php-fpm" "yes" "$(get_version "$fpm_bin" "-v")"
+    print_row "php-fpm" "yes" "$(is_running 'php-fpm.*')" "$(get_version "$fpm_bin" "-v")"
 else
-    print_row "php-fpm" "no" "-"
+    print_row "php-fpm" "no" "-" "-"
 fi
