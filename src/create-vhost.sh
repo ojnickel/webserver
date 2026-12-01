@@ -1,290 +1,212 @@
-#!/bin/env bash
+#!/usr/bin/env bash
+
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
 
 # Default values
 USE_IPV6=false
 SERVER_ALIAS=""
 EMAIL="webmaster@nickel.icu"
-SELF_SIGNED=0 #default. only when turned on -> self-signed certificates
-SSL_KEY_DIR="$HOME/.local/certs/"
-WEB_SERVER="nginx" #default
-DISTRO=""
+SELF_SIGNED=0
+SSL_KEY_DIR="$(default_cert_dir)"
+WEB_SERVER="nginx"
 PHP=true
 
-# Auto-detect distribution
-auto_detect_distro() {
-    if [[ -f /etc/os-release ]]; then
-        . /etc/os-release
-        case "$ID" in
-            ubuntu) DISTRO="ubuntu" ;;
-            gentoo) DISTRO="gentoo" ;;
-            *) echo "Error: Unsupported distribution detected: $ID"; exit 1 ;;
-        esac
-    else
-        echo "Error: Unable to detect distribution."
-        exit 1
-    fi
+usage() {
+    echo "Usage: sudo $0 -n <domain_name> [-t <document_root>] [-s <nginx|apache>] [-k <ssl_key_dir>] [-a <server_alias>] [-6] [-l]"
+    echo "  -n  Domain name (required)"
+    echo "  -t  Document root (optional, default is /var/www/html/<domain_name>)"
+    echo "  -s  Web server (optional, default is nginx)"
+    echo "  -k  SSL directory (optional, default is ~/.local/certs/)"
+    echo "  -a  Server alias(es), space separated (optional)"
+    echo "  -6  Also listen on IPv6"
+    echo "  -l  Enable SSL (mkcert if installed, otherwise self-signed)"
+    echo "  -p  Enable PHP-FPM (default, auto-detects the socket)"
+    exit 1
 }
 
-# Generate cert if not already present
 ensure_ssl_cert() {
     if [[ ! -d "$SSL_KEY_DIR$DOMAIN_NAME" ]]; then
         local cert_type=1
-        command -v mkcert &> /dev/null && cert_type=3
-        echo "No certificate found for $DOMAIN_NAME, generating cert (type $cert_type)..."
-        "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/create-ssl-cert.sh" -d "$DOMAIN_NAME" -t "$cert_type" -o "$SSL_KEY_DIR"
+        command -v mkcert &>/dev/null && cert_type=3
+        info "No certificate found for $DOMAIN_NAME, generating one (type $cert_type)..."
+        "$SCRIPT_DIR/create-ssl-cert.sh" -d "$DOMAIN_NAME" -a "$SERVER_ALIAS" -t "$cert_type" -o "$SSL_KEY_DIR" \
+            || die "certificate generation failed."
     fi
+
+    SSL_KEY="" SSL_CERT=""
+    local file
+    for file in "$SSL_KEY_DIR$DOMAIN_NAME"/*; do
+        case "$file" in
+            *.key) SSL_KEY=$file ;;
+            *.crt) SSL_CERT=$file ;;
+        esac
+    done
+    [[ -n "$SSL_CERT" && -n "$SSL_KEY" ]] || die "SSL certificate or key not found in $SSL_KEY_DIR$DOMAIN_NAME."
+    validate_path "$SSL_CERT"
+    validate_path "$SSL_KEY"
 }
 
-#Function to add https for apache/nginx
-ssl(){
-    # Check if certs exist
-    if [[ -d "$SSL_KEY_DIR$DOMAIN_NAME" ]]; then
-        for file in "$SSL_KEY_DIR$DOMAIN_NAME"/*; do
-            if [[ "$file" == *.key ]]; then
-                SSL_KEY=$file
-            elif [[ "$file" == *.crt ]]; then
-                SSL_CERT=$file
-            fi
-        done
-    fi
-
-    if [[ -z "$SSL_CERT" || -z "$SSL_KEY" ]]; then
-        echo "Error: SSL certificate or key not found in $SSL_KEY_DIR$DOMAIN_NAME."
-        exit 1
-    fi
-
-    if [[ "$WEB_SERVER" == "apache" ]]; then
-        sudo tee "$VHOST_CONF_HTTPS" > /dev/null <<EOF
-<VirtualHost *:443>
-    ServerName $DOMAIN_NAME
-EOF
-
-        if [[ -n "$SERVER_ALIAS" ]]; then
-            sudo tee -a "$VHOST_CONF_HTTPS" > /dev/null <<EOF
-    ServerAlias $SERVER_ALIAS
-EOF
-        fi
-
-        sudo tee -a "$VHOST_CONF_HTTPS" > /dev/null <<EOF
-    ServerAdmin $EMAIL
-    DocumentRoot $DOC_ROOT
-
-    <Directory $DOC_ROOT>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-
-    SSLEngine on
-    SSLCertificateFile $SSL_CERT
-    SSLCertificateKeyFile $SSL_KEY
-
-    ErrorLog $ERROR_LOG
-    CustomLog $ACCESS_LOG combined
-</VirtualHost>
-EOF
-
-    elif [[ "$WEB_SERVER" == "nginx" ]]; then
-        # When -p is passed, find the FPM socket and build the PHP location block.
-        # We check both /var/run/php and /run/php since the path varies by distro/version.
-        local php_block=""
-        if [[ "$PHP" == true ]]; then
-            local php_sock
-            php_sock=$(ls /var/run/php/php*-fpm.sock 2>/dev/null | sort -rV | head -1)
-            [[ -z "$php_sock" ]] && php_sock=$(ls /run/php/php*-fpm.sock 2>/dev/null | sort -rV | head -1)
-
-            if [[ -z "$php_sock" ]]; then
-                echo "Error: No PHP-FPM socket found. Is php-fpm running?"
-                exit 1
-            fi
-
-            php_block="
-    # Pass .php requests to PHP-FPM
-    location ~ \.php\$ {
-        include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:$php_sock;
-        fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
-        include fastcgi_params;
-    }
-
-    # Deny access to .htaccess files
-    location ~ /\.ht {
-        deny all;
-    }"
-        fi
-
-        sudo tee "$VHOST_CONF_HTTPS" > /dev/null <<EOF
-server {
-    listen 443 ssl;
-    server_name $DOMAIN_NAME $SERVER_ALIAS;
-
-    root $DOC_ROOT;
-    index $([ "$PHP" == true ] && echo "index.php ")index.html index.htm;
-
-    ssl_certificate $SSL_CERT;
-    ssl_certificate_key $SSL_KEY;
-
-    location / {
-        autoindex on;
-        # Route through index.php for WordPress/apps when PHP is enabled, otherwise 404
-        try_files \$uri \$uri/ $([ "$PHP" == true ] && echo "/index.php?\$args" || echo "=404");
-    }
-$php_block
-    access_log $ACCESS_LOG;
-    error_log $ERROR_LOG;
-}
-EOF
-    else
-        echo "Error! Web server not specified"
-        exit 1
-    fi
+# ---------------------------------------------------------------------------
+# nginx
+# ---------------------------------------------------------------------------
+nginx_listen() {
+    local port="$1" extra="$2"
+    echo "    listen $port$extra;"
+    [[ "$USE_IPV6" == true ]] && echo "    listen [::]:$port$extra;"
 }
 
-# Function to create Apache virtual host
-create_apache_vhost() {
-    sudo mkdir -p "/var/log/apache2"
-    sudo tee "$VHOST_CONF_HTTP" > /dev/null <<EOF
-<VirtualHost *:80>
-    ServerName $DOMAIN_NAME
-EOF
-
-    if [[ -n "$SERVER_ALIAS" ]]; then
-        sudo tee -a "$VHOST_CONF_HTTP" > /dev/null <<EOF
-    ServerAlias $SERVER_ALIAS
-EOF
-    fi
-
-    sudo tee -a "$VHOST_CONF_HTTP" > /dev/null <<EOF
-    ServerAdmin $EMAIL
-    DocumentRoot $DOC_ROOT
-
-    <Directory $DOC_ROOT>
-        Options Indexes FollowSymLinks
-        AllowOverride All
-        Require all granted
-    </Directory>
-
-    ErrorLog $ERROR_LOG
-    CustomLog $ACCESS_LOG combined
-</VirtualHost>
-EOF
-
-    if [[ $SELF_SIGNED -eq 1 ]]; then
-        ensure_ssl_cert
-        ssl
-    fi
-
-    edit_hosts
-
-    if [[ "$DISTRO" == "ubuntu" ]]; then
-        sudo a2ensite "${DOMAIN_NAME}_http.conf"
-        [[ $SELF_SIGNED -eq 1 ]] && sudo a2ensite "${DOMAIN_NAME}_https.conf"
-        sudo systemctl restart apache2
-    elif [[ "$DISTRO" == "gentoo" ]]; then
-        sudo rc-service apache2 restart
-    fi
-
-    echo "Apache virtual host created and enabled."
-}
-
-# Function to create Nginx virtual host
-create_nginx_vhost() {
-    sudo mkdir -p "/var/log/nginx"
-
+nginx_body() {
+    local try_last="=404" index="index.html index.htm"
     if [[ "$PHP" == true ]]; then
-        local php_sock
-        php_sock=$(ls /var/run/php/php*-fpm.sock 2>/dev/null | sort -rV | head -1)
-        if [[ -z "$php_sock" ]]; then
-            echo "Error: No PHP-FPM socket found. Is php-fpm running?"
-            exit 1
-        fi
+        try_last="/index.php?\$args"
+        index="index.php $index"
     fi
-
-    sudo tee "$VHOST_CONF_HTTP" > /dev/null <<EOF
-server {
-    listen 80;
-    server_name $DOMAIN_NAME $SERVER_ALIAS;
+    cat <<EOF
+    server_name $DOMAIN_NAME${SERVER_ALIAS:+ $SERVER_ALIAS};
 
     root $DOC_ROOT;
-    index $([ "$PHP" == true ] && echo "index.php ")index.html index.htm;
+    index $index;
 
     location / {
         autoindex on;
-        try_files \$uri \$uri/ $([ "$PHP" == true ] && echo "/index.php?\$args" || echo "=404");
-    }
-$(if [[ "$PHP" == true ]]; then
-echo "
-    location ~ \.php\$ {
-        include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:$php_sock;
-        fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
-        include fastcgi_params;
+        try_files \$uri \$uri/ $try_last;
     }
 
-    location ~ /\.ht {
+    # Never serve dotfiles (.git, .env, .htaccess, ...) except ACME challenges
+    location ~ /\.(?!well-known/) {
         deny all;
-    }"
-fi)
+    }
+EOF
+    if [[ "$PHP" == true ]]; then
+        # try_files guards against executing uploaded non-PHP files via path info.
+        cat <<EOF
+
+    location ~ \.php\$ {
+        try_files \$uri =404;
+        include fastcgi.conf;
+        fastcgi_index index.php;
+        fastcgi_pass $PHP_FPM;
+    }
+EOF
+    fi
+    cat <<EOF
+
     access_log $ACCESS_LOG;
     error_log $ERROR_LOG;
-}
 EOF
+}
+
+create_nginx_vhost() {
+    if [[ "$PHP" == true ]]; then
+        PHP_FPM=$(find_php_fpm) || die "no PHP-FPM socket found. Is php-fpm running?"
+        info "Using PHP-FPM at $PHP_FPM"
+    fi
+    [[ "$DISTRO" != "debian" ]] && nginx_ensure_confd_include
+    mkdir -p "$LOG_DIR" "$VHOST_AVAIL_DIR"
+
+    {
+        echo "server {"
+        nginx_listen 80 ""
+        nginx_body
+        echo "}"
+    } > "$VHOST_CONF_HTTP"
 
     if [[ $SELF_SIGNED -eq 1 ]]; then
         ensure_ssl_cert
-        ssl
+        {
+            echo "server {"
+            nginx_listen 443 " ssl"
+            echo ""
+            echo "    ssl_certificate $SSL_CERT;"
+            echo "    ssl_certificate_key $SSL_KEY;"
+            echo "    ssl_protocols TLSv1.2 TLSv1.3;"
+            echo ""
+            nginx_body
+            echo "}"
+        } > "$VHOST_CONF_HTTPS"
     fi
 
-    edit_hosts
+    hosts_add_all
 
-    if [[ "$DISTRO" == "ubuntu" ]]; then
-        sudo ln -sf "$VHOST_CONF_HTTP" /etc/nginx/sites-enabled/
-        if [[ $SELF_SIGNED -eq 1 ]]; then
-            sudo ln -sf "$VHOST_CONF_HTTPS" /etc/nginx/sites-enabled/
-        fi
-        sudo nginx -t && sudo systemctl reload nginx
-    elif [[ "$DISTRO" == "gentoo" ]]; then
-        sudo ln -sf "$VHOST_CONF_HTTP" /etc/nginx/conf.d/
-        if [[ $SELF_SIGNED -eq 1 ]]; then
-            sudo ln -sf "$VHOST_CONF_HTTPS" /etc/nginx/conf.d/
-        fi
-        sudo rc-service nginx reload
+    if [[ "$DISTRO" == "debian" ]]; then
+        ln -sf "$VHOST_CONF_HTTP" "$VHOST_ENABLED_DIR/"
+        [[ $SELF_SIGNED -eq 1 ]] && ln -sf "$VHOST_CONF_HTTPS" "$VHOST_ENABLED_DIR/"
     fi
+    nginx_reload
 
     echo "Nginx virtual host created and enabled."
 }
 
-# Check if WSL2 environment
-is_wsl2() {
-    grep -qEi "(Microsoft|WSL2)" /proc/version &> /dev/null
-    return $?
+# ---------------------------------------------------------------------------
+# Apache
+# ---------------------------------------------------------------------------
+apache_body() {
+    echo "    ServerName $DOMAIN_NAME"
+    [[ -n "$SERVER_ALIAS" ]] && echo "    ServerAlias $SERVER_ALIAS"
+    cat <<EOF
+    ServerAdmin $EMAIL
+    DocumentRoot $DOC_ROOT
+
+    <Directory $DOC_ROOT>
+        Options Indexes FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+
+    # Never serve dotfiles (.git, .env, ...) except ACME challenges
+    <LocationMatch "/\.(?!well-known/)">
+        Require all denied
+    </LocationMatch>
+
+    ErrorLog $ERROR_LOG
+    CustomLog $ACCESS_LOG combined
+EOF
 }
 
-# Edit /etc/hosts
-edit_hosts() {
-    if grep -q "$DOMAIN_NAME" /etc/hosts; then
-        echo "$DOMAIN_NAME already exists in /etc/hosts."
-    else
-        echo "127.0.0.1 $DOMAIN_NAME" | sudo tee -a /etc/hosts > /dev/null
-        echo "Added $DOMAIN_NAME to /etc/hosts."
+create_apache_vhost() {
+    apache_ensure_vhost_include
+    mkdir -p "$LOG_DIR" "$VHOST_AVAIL_DIR"
+
+    {
+        echo "<VirtualHost *:80>"
+        apache_body
+        echo "</VirtualHost>"
+    } > "$VHOST_CONF_HTTP"
+
+    if [[ $SELF_SIGNED -eq 1 ]]; then
+        ensure_ssl_cert
+        apache_enable_ssl
+        {
+            echo "<VirtualHost *:443>"
+            apache_body
+            echo ""
+            echo "    SSLEngine on"
+            echo "    SSLCertificateFile $SSL_CERT"
+            echo "    SSLCertificateKeyFile $SSL_KEY"
+            echo "</VirtualHost>"
+        } > "$VHOST_CONF_HTTPS"
     fi
+
+    hosts_add_all
+
+    if [[ "$DISTRO" == "debian" ]]; then
+        a2ensite -q "$(basename "$VHOST_CONF_HTTP")"
+        [[ $SELF_SIGNED -eq 1 ]] && a2ensite -q "$(basename "$VHOST_CONF_HTTPS")"
+    fi
+    apache_reload
+
+    echo "Apache virtual host created and enabled."
 }
 
-# Function to display help
-usage() {
-    echo "Usage: sudo $0 -t <document_root> -n <domain_name> [-s <nginx|apache>] [-k <ssl_key_dir>] [-a <server_alias>] [-6] [-l]"
-    echo "  -t  Root document directory (optional, default is /var/www/ + Domain name)"
-    echo "  -n  Domain name (required)"
-    echo "  -s  Web server (optional, default is nginx)"
-    echo "  -k  SSL directory (optional, default is ~/.local/certs/)"
-    echo "  -a  Server alias (optional)"
-    echo "  -6  Enable IPv6"
-    echo "  -l  Enable self-signed SSL"
-    echo "  -p  Enable PHP-FPM (auto-detects installed socket)"
-    exit 1
+hosts_add_all() {
+    hosts_add "$DOMAIN_NAME" "$USE_IPV6"
 }
 
-# Parse arguments
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
 while getopts "t:n:s:k:a:6lp" opt; do
     case "$opt" in
         t) DOC_ROOT=$OPTARG ;;
@@ -299,50 +221,36 @@ while getopts "t:n:s:k:a:6lp" opt; do
     esac
 done
 
-#if [[ -z "$DOC_ROOT" || -z "$DOMAIN_NAME" ]]; then
-
-if [[ -z "$DOMAIN_NAME" ]]; then
-    usage
+[[ -n "${DOMAIN_NAME:-}" ]] || usage
+require_root
+validate_domain "$DOMAIN_NAME"
+# WSL: Windows browsers resolve *.localhost to 127.0.0.1 without a hosts entry (no admin needed).
+if is_wsl && [[ "$DOMAIN_NAME" != *.localhost ]]; then
+    SERVER_ALIAS="${SERVER_ALIAS:+$SERVER_ALIAS }$DOMAIN_NAME.localhost"
+    info "WSL: also serving $DOMAIN_NAME.localhost (open it from Windows browsers)"
 fi
-
-#set default for Web directory
+validate_domain_list "$SERVER_ALIAS"
+validate_web_server "$WEB_SERVER"
+SSL_KEY_DIR="${SSL_KEY_DIR%/}/"
+validate_path "$SSL_KEY_DIR"
 DOC_ROOT="${DOC_ROOT:-/var/www/html/$DOMAIN_NAME}"
+DOC_ROOT="${DOC_ROOT%/}"
+validate_path "$DOC_ROOT"
 
-auto_detect_distro
+detect_distro
+set_vhost_paths "$WEB_SERVER"
 
-# check if Web directory exists, if not ask to create one 
-if [[ ! -d "$DOC_ROOT" ]];then
-    echo "$DOC_ROOT not found"
-    echo "Create one? [y/n]"
-    read a
-    if [[ "$a" == "y" ]]; then
-        mkdir -p "$DOC_ROOT"
-        echo "$DOC_ROOT created"
-    else
-        exit 1
-    fi
+if [[ ! -d "$DOC_ROOT" ]]; then
+    read -r -p "$DOC_ROOT not found. Create it? [y/N] " answer
+    [[ "$answer" =~ ^[Yy]$ ]] || exit 1
+    mkdir -p "$DOC_ROOT"
+    echo "$DOC_ROOT created"
 fi
 
-ERROR_LOG="/var/log/${WEB_SERVER}/${DOMAIN_NAME}_error.log"
-ACCESS_LOG="/var/log/${WEB_SERVER}/${DOMAIN_NAME}_access.log"
-
-if [[ "$WEB_SERVER" == "apache" ]]; then
-    if [[ "$DISTRO" == "ubuntu" ]]; then
-        VHOST_CONF_HTTP="/etc/apache2/sites-available/${DOMAIN_NAME}_http.conf"
-        VHOST_CONF_HTTPS="/etc/apache2/sites-available/${DOMAIN_NAME}_https.conf"
-    else
-        VHOST_CONF_HTTP="/etc/apache2/vhosts.d/${DOMAIN_NAME}_http.conf"
-        VHOST_CONF_HTTPS="/etc/apache2/vhosts.d/${DOMAIN_NAME}_https.conf"
-    fi
-else
-    if [[ "$DISTRO" == "ubuntu" ]]; then
-        VHOST_CONF_HTTP="/etc/nginx/sites-available/${DOMAIN_NAME}_http"
-        VHOST_CONF_HTTPS="/etc/nginx/sites-available/${DOMAIN_NAME}_https"
-    else
-        VHOST_CONF_HTTP="/etc/nginx/conf.d/${DOMAIN_NAME}_http"
-        VHOST_CONF_HTTPS="/etc/nginx/conf.d/${DOMAIN_NAME}_https"
-    fi
-fi
+ERROR_LOG="$LOG_DIR/${DOMAIN_NAME}_error.log"
+ACCESS_LOG="$LOG_DIR/${DOMAIN_NAME}_access.log"
+VHOST_CONF_HTTP="$VHOST_AVAIL_DIR/${DOMAIN_NAME}_http$VHOST_SUFFIX"
+VHOST_CONF_HTTPS="$VHOST_AVAIL_DIR/${DOMAIN_NAME}_https$VHOST_SUFFIX"
 
 if [[ "$WEB_SERVER" == "apache" ]]; then
     create_apache_vhost

@@ -13,9 +13,9 @@ This repository contains shell scripts for automated server setup and configurat
 - `./src/create-lemp.sh` - Sets up Linux, Nginx, MySQL/MariaDB, PHP stack
 
 Both scripts:
-- Auto-detect Ubuntu or Gentoo distributions
+- Auto-detect Ubuntu/Debian, Arch or Gentoo (via `src/lib/common.sh`)
 - Require root privileges (run with sudo)
-- Prompt for PHP version selection
+- Auto-detect the latest installable PHP version
 - Configure package repositories and install dependencies
 - Set up database security
 
@@ -28,7 +28,7 @@ Key options:
 - `-n` Domain name (required)
 - `-s` Web server (nginx|apache, default: nginx)
 - `-t` Document root (optional, defaults to /var/www/html/<domain_name>)
-- `-l` Enable self-signed SSL
+- `-l` Enable SSL (mkcert or self-signed)
 - `-a` Server alias
 - `-k` SSL directory (default: ~/.local/certs/)
 
@@ -39,7 +39,9 @@ Usage: `./src/create-ssl-cert.sh -d <domain_name> [options]`
 
 Key options:
 - `-d` Domain name (required)
-- `-t` Certificate type (1=self-signed, 2=Let's Encrypt, default: 2)
+- `-t` Certificate type (1=self-signed, 2=Let's Encrypt, 3=mkcert, default: 3)
+- `-a` Extra SAN names
+- `-m` E-mail for Let's Encrypt
 - `-w` Web server for Certbot (nginx|apache|none)
 - `-k` Key size (default: 4096)
 - `-v` Validity days (default: 365)
@@ -47,22 +49,26 @@ Key options:
 ## Architecture
 
 ### Distribution Support
-The scripts support two Linux distributions with different package managers and service management:
-- **Ubuntu**: Uses apt, systemctl, sites-available/sites-enabled structure
-- **Gentoo**: Uses emerge, rc-service, different configuration paths
+The scripts support three distribution families with different package managers and service management:
+- **Debian family** (Ubuntu, Debian, derivatives): apt, sites-available/sites-enabled
+- **Arch family**: pacman, `/etc/nginx/conf.d/*.conf`, `/etc/httpd/conf/vhosts.d/*.conf`
+- **Gentoo**: emerge, `/etc/nginx/conf.d/*.conf`, `/etc/apache2/vhosts.d/*.conf`
+- Shared helpers live in `src/lib/common.sh` (detection, paths, service control, validation, hosts file, WSL) and `src/lib/install.sh` (package install). Scripts source them via `SCRIPT_DIR`.
+- Service control goes through `svc`/`svc_enable` (systemd, OpenRC or `service`).
+- All user input (domain, aliases, paths, e-mail) must pass the `validate_*` helpers before it is written into configs or used in `rm`/hosts edits.
 
 ### Web Server Configuration
-- **Nginx**: Uses sites-available/sites-enabled (Ubuntu) or conf.d (Gentoo)
-- **Apache**: Uses sites-available/sites-enabled (Ubuntu) or vhosts.d (Gentoo)
+- **Nginx**: sites-available/sites-enabled (Debian) or conf.d (Arch/Gentoo; the scripts add the `include` to nginx.conf)
+- **Apache**: sites-available/sites-enabled (Debian), vhosts.d (Gentoo) or conf/vhosts.d (Arch)
 
 ### SSL Integration
-- Self-signed certificates stored in `~/.local/certs/<domain>/`
+- Certificates stored in `~/.local/certs/<domain>/` of the invoking user (even under sudo); mkcert by default, self-signed with SAN as fallback
 - Let's Encrypt integration via Certbot with automatic web server configuration
-- Automatic HTTP to HTTPS redirects when SSL is enabled
 
 ### Host File Management
 - Automatic /etc/hosts entries for local development
-- WSL2 detection with Windows hosts file integration
+- WSL2: only /etc/hosts is edited (no Windows hosts file, no admin rights needed); warns about `generateHosts`
+- WSL2: `weser vhost -n foo.test` also serves `foo.test.localhost` (Windows browsers resolve `*.localhost` without a hosts entry)
 
 ## File Structure
 - Main scripts in `src/` directory
@@ -70,7 +76,7 @@ The scripts support two Linux distributions with different package managers and 
 - Example configuration: `kpx.nickel.icu_http` (Nginx vhost with SSL and basic auth)
 - Generated certificates: `~/.local/certs/`
 - Web document roots: `/var/www/html/<domain_name>/`
-- Log files: `/var/log/{nginx|apache2}/<domain>_{access|error}.log`
+- Log files: `/var/log/{nginx|apache2|httpd}/<domain>_{access|error}.log`
 
 ## Development Notes
 - All scripts include distribution auto-detection

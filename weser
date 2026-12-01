@@ -1,11 +1,11 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Resolve the actual script directory, following symlinks to get the real path
 # This ensures the script works when installed as a symlink in ~/.local/bin
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
 usage() {
-    echo "weser - Web Server Management Dispatcher"
+    echo "weser - Web Server Management Dispatcher (Ubuntu/Debian, Arch, Gentoo; WSL2 aware)"
     echo ""
     echo "Usage: weser <command> [options]"
     echo ""

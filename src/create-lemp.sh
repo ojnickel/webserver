@@ -1,47 +1,33 @@
-#!/bin/env bash
+#!/usr/bin/env bash
+# Install Linux + Nginx + MariaDB + PHP-FPM on Ubuntu/Debian, Arch or Gentoo.
 
-# Detect Distribution
-if [[ -f /etc/os-release ]]; then
-    . /etc/os-release
-    DISTRO=$ID
-else
-    echo "Distribution not supported by this script."
-    exit 1
-fi
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
+# shellcheck source=lib/install.sh
+. "$SCRIPT_DIR/lib/install.sh"
 
-# Check for root privileges
-if [[ $EUID -ne 0 ]]; then
-    echo "Please run this script with sudo."
-    exit 1
-fi
+[[ "${1:-}" =~ ^(-h|--help)$ ]] && { echo "Usage: sudo $0   (auto-detects Ubuntu/Debian, Arch, Gentoo)"; exit 0; }
+require_root
+detect_distro
+info "Detected $DISTRO_ID ($DISTRO family)$(is_wsl && echo ', running under WSL')"
 
-# Function to install LEMP on Ubuntu
-install_ubuntu() {
-    echo "Updating package lists..."
-    sudo apt-get update
+install_debian() {
+    debian_prepare_php
 
-    echo "Adding Ondrej PHP repository..."
-    sudo add-apt-repository ppa:ondrej/php -y
-    sudo apt-get update
+    info "Installing Nginx, MariaDB and PHP $PHP_VERSION..."
+    mapfile -t php_pkgs < <(debian_php_packages)
+    apt-get install -y nginx mariadb-server "php${PHP_VERSION}-fpm" "${php_pkgs[@]}" \
+        || die "package installation failed."
 
-    echo "Detecting latest PHP version..."
-    PHP_VERSION=$(apt-cache search "^php[0-9]" | grep -oP 'php\K[0-9]+\.[0-9]+' | sort -rV | head -1)
-    echo "Using PHP $PHP_VERSION"
-
-    echo "Installing Nginx..."
-    sudo apt-get install -y nginx
-
-    echo "Installing MariaDB..."
-    sudo apt-get install -y mariadb-server
-
-    echo "Installing PHP $PHP_VERSION and necessary extensions..."
-    sudo apt-get install -y php"$PHP_VERSION" php"$PHP_VERSION"-fpm php"$PHP_VERSION"-{bz2,curl,intl,mysql,readline,xml,common,cli}
-
-    echo "Configuring Nginx to use PHP..."
-    sudo tee /etc/nginx/sites-available/default <<EOF
+    info "Configuring the default Nginx site for PHP..."
+    local site=/etc/nginx/sites-available/default
+    [[ -f "$site" && ! -f "$site.weser.bak" ]] && cp "$site" "$site.weser.bak"
+    cat > "$site" <<EOF
 server {
-    listen 80;
-    server_name localhost;
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
 
     root /var/www/html;
     index index.php index.html index.htm;
@@ -50,91 +36,64 @@ server {
         try_files \$uri \$uri/ =404;
     }
 
-    location ~ \.php$ {
-        include snippets/fastcgi-php.conf;
-        fastcgi_pass unix:/var/run/php/php"$PHP_VERSION"-fpm.sock;
-        fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
-        include fastcgi_params;
+    location ~ \.php\$ {
+        try_files \$uri =404;
+        include fastcgi.conf;
+        fastcgi_pass unix:/run/php/php${PHP_VERSION}-fpm.sock;
     }
 
-    location ~ /\.ht {
+    location ~ /\.(?!well-known/) {
         deny all;
     }
 }
 EOF
 
-    echo "Restarting Nginx and PHP services..."
-    sudo systemctl restart nginx
-    sudo systemctl restart php"$PHP_VERSION"-fpm
-
-    echo "Securing MariaDB installation..."
-    sudo mysql_secure_installation
+    svc_enable "php${PHP_VERSION}-fpm"
+    svc_enable mariadb
+    svc_enable nginx
+    nginx_reload
+    update-alternatives --set php "/usr/bin/php${PHP_VERSION}" 2>/dev/null || true
 }
 
-# Function to install LEMP on Gentoo
+install_arch() {
+    arch_install nginx mariadb php php-fpm php-intl
+    arch_enable_php_extensions
+    nginx_ensure_confd_include
+    arch_init_mariadb
+    svc_enable php-fpm
+    svc_enable nginx
+    nginx_reload
+}
+
 install_gentoo() {
-    echo "Updating package lists..."
-    sudo emerge --sync
+    info "Syncing Portage tree..."
+    emerge --sync
 
-    echo "Installing Nginx..."
-    sudo emerge --ask www-servers/nginx
+    gentoo_detect_php
+    gentoo_php_use fpm
 
-    echo "Installing MariaDB..."
-    sudo emerge --ask dev-db/mariadb
-    sudo rc-update add mariadb default
-    sudo /etc/init.d/mariadb start
+    info "Installing Nginx, MariaDB and PHP $PHP_VERSION..."
+    emerge --ask --noreplace www-servers/nginx dev-db/mariadb "dev-lang/php:${PHP_VERSION}" \
+        || die "emerge failed."
 
-    echo "Detecting latest PHP version..."
-    PHP_VERSION=$(ls /var/db/repos/gentoo/dev-lang/php/ 2>/dev/null | grep -oP '^\d+\.\d+' | sort -rV | head -1)
-    echo "Using PHP $PHP_VERSION"
+    eselect php set fpm "php${PHP_VERSION}"
+    eselect php set cli "php${PHP_VERSION}"
 
-    echo "Installing PHP $PHP_VERSION and necessary extensions..."
-    sudo emerge --ask dev-lang/php:$(echo $PHP_VERSION | tr -d '.')
-
-    echo "Configuring Nginx to use PHP..."
-    sudo tee /etc/nginx/nginx.conf <<EOF
-http {
-    include       mime.types;
-    default_type  application/octet-stream;
-
-    server {
-        listen       80;
-        server_name  localhost;
-        root         /var/www/localhost/htdocs;
-
-        location / {
-            index  index.php index.html index.htm;
-        }
-
-        location ~ \.php$ {
-            fastcgi_pass   unix:/var/run/php-fpm/php"$PHP_VERSION"-fpm.sock;
-            fastcgi_index  index.php;
-            include        fastcgi.conf;
-        }
-    }
-}
-EOF
-
-    echo "Configuring PHP version with eselect..."
-    sudo eselect php set fpm $(eselect php list fpm | grep "$PHP_VERSION" | awk '{print $1}')
-    sudo eselect php set cli $(eselect php list cli | grep "$PHP_VERSION" | awk '{print $1}')
-    
-    echo "Restarting Nginx and PHP services..."
-    sudo /etc/init.d/nginx restart
-    sudo /etc/init.d/php-fpm restart
-
-    echo "Securing MariaDB installation..."
-    sudo mysql_secure_installation
+    gentoo_init_mariadb
+    nginx_ensure_confd_include
+    # shellcheck disable=SC2046 # candidate list is intentionally split
+    svc_enable $(php_fpm_service_candidates "$PHP_VERSION")
+    svc_enable nginx
+    nginx_reload
 }
 
-# Execute installation based on detected distro
-if [[ "$DISTRO" == "ubuntu" ]]; then
-    install_ubuntu
-elif [[ "$DISTRO" == "gentoo" ]]; then
-    install_gentoo
-else
-    echo "Distribution $DISTRO is not supported."
-    exit 1
-fi
+case "$DISTRO" in
+    debian) install_debian ;;
+    arch)   install_arch ;;
+    gentoo) install_gentoo ;;
+esac
+
+finish_mariadb
 
 echo "LEMP server setup complete with PHP $PHP_VERSION. Access your site at http://localhost."
+echo "Create a site with: sudo weser vhost -n example.test -l"

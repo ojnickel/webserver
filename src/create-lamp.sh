@@ -1,104 +1,92 @@
-#!/bin/env bash
+#!/usr/bin/env bash
+# Install Linux + Apache + MariaDB + PHP (mod_php) on Ubuntu/Debian, Arch or Gentoo.
 
-# Detect Distribution
-if [[ -f /etc/os-release ]]; then
-    . /etc/os-release
-    DISTRO=$ID
-else
-    echo "Distribution not supported by this script."
-    exit 1
-fi
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
+# shellcheck source=lib/install.sh
+. "$SCRIPT_DIR/lib/install.sh"
 
-# Check for root privileges
-if [[ $EUID -ne 0 ]]; then
-    echo "Please run this script with sudo."
-    exit 1
-fi
+[[ "${1:-}" =~ ^(-h|--help)$ ]] && { echo "Usage: sudo $0   (auto-detects Ubuntu/Debian, Arch, Gentoo)"; exit 0; }
+require_root
+detect_distro
+info "Detected $DISTRO_ID ($DISTRO family)$(is_wsl && echo ', running under WSL')"
 
-# Function to install LAMP and switch PHP on Ubuntu
-install_ubuntu() {
-    echo "Updating package lists..."
-    sudo apt-get update
+install_debian() {
+    debian_prepare_php
 
-    echo "Adding Ondrej PHP repository..."
-    sudo add-apt-repository ppa:ondrej/php -y
-    sudo apt-get update
+    info "Installing Apache, MariaDB, PHP $PHP_VERSION and phpMyAdmin..."
+    mapfile -t php_pkgs < <(debian_php_packages)
+    apt-get install -y apache2 mariadb-server "libapache2-mod-php${PHP_VERSION}" "${php_pkgs[@]}" phpmyadmin \
+        || die "package installation failed."
 
-    echo "Detecting latest PHP version..."
-    PHP_VERSION=$(apt-cache search "^php[0-9]" | grep -oP 'php\K[0-9]+\.[0-9]+' | sort -rV | head -1)
-    echo "Using PHP $PHP_VERSION"
+    info "Enabling PHP $PHP_VERSION for Apache..."
+    local mod
+    for mod in /etc/apache2/mods-enabled/php*.load; do
+        [[ -e "$mod" ]] || continue
+        mod=$(basename "$mod" .load)
+        [[ "$mod" == "php${PHP_VERSION}" ]] || a2dismod -q "$mod"
+    done
+    a2enmod -q "php${PHP_VERSION}"
 
-    echo "Installing Apache..."
-    sudo apt-get install -y apache2
-
-    echo "Installing MariaDB..."
-    sudo apt-get install -y mariadb-server
-
-    echo "Installing PHP and necessary extensions..."
-    sudo apt-get install -y php"$PHP_VERSION" libapache2-mod-php"$PHP_VERSION"  php"$PHP_VERSION"-{bz2,curl,intl,mysql,readline,xml,common,cli}
-
-    echo "Installing phpMyAdmin..."
-    sudo apt-get install -y phpmyadmin
-
-    echo "Disabling current PHP version..."
-    sudo a2dismod php*
-
-    echo "Enabling PHP $PHP_VERSION for Apache..."
-    sudo a2enmod php$PHP_VERSION
-
-    echo "Restarting Apache..."
-    sudo systemctl restart apache2
-
-    echo "Securing MariaDB installation..."
-    sudo mysql_secure_installation
-
-    echo "Setting PHP CLI version with update-alternatives..."
-    sudo update-alternatives --config php
+    svc_enable mariadb
+    svc_enable apache2
+    SERVICE_NAME=apache2 apache_reload
+    update-alternatives --set php "/usr/bin/php${PHP_VERSION}" 2>/dev/null || true
 }
 
-# Function to install LAMP and switch PHP on Gentoo
+install_arch() {
+    arch_install apache mariadb php php-apache php-intl
+    arch_enable_php_extensions
+
+    local conf=/etc/httpd/conf/httpd.conf
+    info "Configuring Apache for mod_php (prefork MPM)..."
+    # mod_php is not thread safe: switch from the event MPM to prefork.
+    sed -i -E 's/^(LoadModule mpm_event_module .*)/#\1/; s/^#(LoadModule mpm_prefork_module .*)/\1/' "$conf"
+    grep -q '^LoadModule php_module' "$conf" || cat >> "$conf" <<'EOF'
+
+# Added by weser: PHP
+LoadModule php_module modules/libphp.so
+AddHandler php-script .php
+Include conf/extra/php_module.conf
+EOF
+
+    SERVICE_NAME=httpd
+    apache_ensure_vhost_include
+    arch_init_mariadb
+    svc_enable httpd
+    apache_reload
+}
+
 install_gentoo() {
-    echo "Updating package lists..."
-    sudo emerge --sync
+    info "Syncing Portage tree..."
+    emerge --sync
 
-    echo "Installing Apache..."
-    sudo emerge --ask www-servers/apache
+    gentoo_detect_php
+    gentoo_php_use apache2
 
-    echo "Installing MariaDB..."
-    sudo emerge --ask dev-db/mariadb
-    sudo rc-update add mariadb default
-    sudo /etc/init.d/mariadb start
+    info "Installing Apache, MariaDB, PHP $PHP_VERSION and phpMyAdmin..."
+    emerge --ask --noreplace www-servers/apache dev-db/mariadb "dev-lang/php:${PHP_VERSION}" dev-db/phpmyadmin \
+        || die "emerge failed."
 
-    echo "Detecting latest PHP version..."
-    PHP_VERSION=$(ls /var/db/repos/gentoo/dev-lang/php/ 2>/dev/null | grep -oP '^\d+\.\d+' | sort -rV | head -1)
-    echo "Using PHP $PHP_VERSION"
+    eselect php set apache2 "php${PHP_VERSION}"
+    eselect php set cli "php${PHP_VERSION}"
+    if ! grep -q -- '-D PHP' /etc/conf.d/apache2 2>/dev/null; then
+        warn "add '-D PHP' to APACHE2_OPTS in /etc/conf.d/apache2 to load mod_php."
+    fi
 
-    echo "Installing PHP $PHP_VERSION with necessary extensions..."
-    sudo emerge --ask dev-lang/php:$(echo $PHP_VERSION | tr -d '.')
-
-    echo "Configuring PHP version with eselect..."
-    sudo eselect php set apache2 $(eselect php list apache2 | grep "$PHP_VERSION" | awk '{print $1}')
-    sudo eselect php set cli $(eselect php list cli | grep "$PHP_VERSION" | awk '{print $1}')
-
-    echo "Restarting Apache..."
-    sudo /etc/init.d/apache2 restart
-
-    echo "Installing phpMyAdmin..."
-    sudo emerge --ask dev-db/phpmyadmin
-
-    echo "Securing MariaDB installation..."
-    sudo mysql_secure_installation
+    gentoo_init_mariadb
+    svc_enable apache2
+    SERVICE_NAME=apache2 apache_reload
 }
 
-# Execute installation based on detected distro
-if [[ "$DISTRO" == "ubuntu" ]]; then
-    install_ubuntu
-elif [[ "$DISTRO" == "gentoo" ]]; then
-    install_gentoo
-else
-    echo "Distribution $DISTRO is not supported."
-    exit 1
-fi
+case "$DISTRO" in
+    debian) install_debian ;;
+    arch)   install_arch ;;
+    gentoo) install_gentoo ;;
+esac
 
-echo "LAMP server setup complete with PHP $PHP_VERSION. Access phpMyAdmin at http://localhost/phpmyadmin."
+finish_mariadb
 
+echo "LAMP server setup complete with PHP $PHP_VERSION."
+[[ "$DISTRO" != "arch" ]] && echo "Access phpMyAdmin at http://localhost/phpmyadmin."

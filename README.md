@@ -1,6 +1,6 @@
 # Webserver Setup Scripts
 
-Automated shell scripts for setting up web servers with common configurations on Ubuntu and Gentoo Linux distributions.
+Automated shell scripts for setting up web servers with common configurations on Ubuntu/Debian, Arch Linux and Gentoo (including WSL2). The distribution is detected automatically.
 
 ## Features
 
@@ -27,7 +27,7 @@ Install the `weser` command dispatcher to your PATH:
 ./install.sh
 ```
 
-This will install `weser` to `~/bin` and provide instructions for adding it to your PATH.
+This will install `weser` to `~/.local/bin` and provide instructions for adding it to your PATH.
 
 ## Quick Start
 
@@ -72,8 +72,23 @@ sudo ./src/create-vhost.sh -n example.com -l
 
 ## Supported Distributions
 
-- **Ubuntu**: Uses apt package manager and systemctl service management
-- **Gentoo**: Uses emerge package manager and rc-service management
+Detected automatically from `/etc/os-release` (`ID` and `ID_LIKE`, so derivatives such as Mint, Pop!_OS, Manjaro or EndeavourOS work too):
+
+| Family | Packages | PHP source | nginx vhosts | Apache vhosts |
+|---|---|---|---|---|
+| Ubuntu | apt | Ondrej PPA (latest) | `sites-available` + `sites-enabled` | `sites-available` + `sites-enabled` |
+| Debian | apt | Debian repos | `sites-available` + `sites-enabled` | `sites-available` + `sites-enabled` |
+| Arch | pacman (`-Syu`) | Arch repos (single version) | `/etc/nginx/conf.d/*.conf` | `/etc/httpd/conf/vhosts.d/*.conf` |
+| Gentoo | emerge | best visible `dev-lang/php` slot | `/etc/nginx/conf.d/*.conf` | `/etc/apache2/vhosts.d/*.conf` |
+
+Services are managed with systemd, OpenRC or `service`, whichever is present.
+
+### WSL2 notes
+
+- **systemd**: services need systemd (`[boot] systemd=true` in `/etc/wsl.conf`, then `wsl --shutdown`). Without it the scripts fall back to `service`/init scripts.
+- **hosts file**: only `/etc/hosts` inside WSL is edited (the Windows hosts file needs admin rights). WSL regenerates `/etc/hosts` on start unless `generateHosts = false` is set under `[network]` in `/etc/wsl.conf`.
+- **`.localhost` alias**: under WSL, `weser vhost -n foo.test` also serves `foo.test.localhost` (added to the cert too). Windows browsers resolve `*.localhost` to 127.0.0.1 on their own, so open that name from Windows.
+- **mkcert**: the Linux mkcert CA is not trusted by Windows browsers; import `rootCA.pem` into your Windows user store (the script prints the `certutil -user` command, no admin needed).
 
 ## Requirements
 

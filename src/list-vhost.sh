@@ -1,22 +1,11 @@
 #!/usr/bin/env bash
 
-SSL_KEY_DIR="$HOME/.local/certs/"
-WEB_SERVER="nginx"
-DISTRO=""
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib/common.sh
+. "$SCRIPT_DIR/lib/common.sh"
 
-auto_detect_distro() {
-    if [[ -f /etc/os-release ]]; then
-        . /etc/os-release
-        case "$ID" in
-            ubuntu) DISTRO="ubuntu" ;;
-            gentoo) DISTRO="gentoo" ;;
-            *) echo "Error: Unsupported distribution: $ID"; exit 1 ;;
-        esac
-    else
-        echo "Error: Unable to detect distribution."
-        exit 1
-    fi
-}
+SSL_KEY_DIR="$(default_cert_dir)"
+WEB_SERVER="nginx"
 
 usage() {
     echo "Usage: $0 [-s <nginx|apache>] [-k <ssl_key_dir>]"
@@ -26,31 +15,9 @@ usage() {
 }
 
 list_vhosts() {
-    local avail_dir enabled_dir suffix=""
+    local avail_dir="$VHOST_AVAIL_DIR" enabled_dir="$VHOST_ENABLED_DIR" suffix="$VHOST_SUFFIX"
 
-    if [[ "$WEB_SERVER" == "apache" ]]; then
-        suffix=".conf"
-        if [[ "$DISTRO" == "ubuntu" ]]; then
-            avail_dir="/etc/apache2/sites-available"
-            enabled_dir="/etc/apache2/sites-enabled"
-        else
-            avail_dir="/etc/apache2/vhosts.d"
-            enabled_dir="$avail_dir"
-        fi
-    else
-        if [[ "$DISTRO" == "ubuntu" ]]; then
-            avail_dir="/etc/nginx/sites-available"
-            enabled_dir="/etc/nginx/sites-enabled"
-        else
-            avail_dir="/etc/nginx/conf.d"
-            enabled_dir="$avail_dir"
-        fi
-    fi
-
-    if [[ ! -d "$avail_dir" ]]; then
-        echo "Error: $avail_dir not found. Is $WEB_SERVER installed?"
-        exit 1
-    fi
+    [[ -d "$avail_dir" ]] || die "$avail_dir not found. Is $WEB_SERVER installed?"
 
     local domains
     domains=$(find "$avail_dir" -maxdepth 1 \( -name "*_http${suffix}" -o -name "*_https${suffix}" \) 2>/dev/null \
@@ -81,5 +48,8 @@ while getopts "s:k:" opt; do
     esac
 done
 
-auto_detect_distro
+validate_web_server "$WEB_SERVER"
+SSL_KEY_DIR="${SSL_KEY_DIR%/}/"
+detect_distro
+set_vhost_paths "$WEB_SERVER"
 list_vhosts
