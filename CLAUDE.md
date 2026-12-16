@@ -46,6 +46,11 @@ Key options:
 - `-k` Key size (default: 4096)
 - `-v` Validity days (default: 365)
 
+### Docker Projects (DDEV-like)
+- `./src/project.sh` (`weser project init|up|down|rm|list`) - one Docker Compose stack per project behind a shared Caddy proxy (`caddy-docker-proxy`); no root needed
+- `init -t wp|php|static [-n name] [-d domain]` writes `.weser/compose.yml` and `.weser/.env` in the current directory; default host is `<name>.localhost` (Caddy internal CA), a real `-d` domain gets Let's Encrypt
+- Proxy lives in `~/.local/share/weser/proxy`; only `static` has been tested end to end
+
 ## Architecture
 
 ### Distribution Support
