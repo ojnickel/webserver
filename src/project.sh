@@ -11,7 +11,7 @@ CONF=.weser
 
 usage() {
     echo "Usage: weser project <init|up|down|rm|list> [options]"
-    echo "  init [-t wp|php|static] [-n name]  Write $CONF/compose.yml in the current directory"
+    echo "  init [-t wp|php|static] [-n name] [-d domain]  Write $CONF/compose.yml in the current directory"
     echo "  up                                 Start proxy + project, print URL"
     echo "  down                               Stop project (keeps database)"
     echo "  rm                                 Stop project and delete its database"
@@ -49,15 +49,19 @@ YML
 }
 
 cmd_init() {
-    local type=wp name
+    local type=wp name domain=""
     name="$(basename "$PWD" | tr 'A-Z_' 'a-z-')"
-    while getopts "t:n:" o; do
-        case $o in t) type=$OPTARG ;; n) name=$OPTARG ;; *) usage ;; esac
+    while getopts "t:n:d:" o; do
+        case $o in t) type=$OPTARG ;; n) name=$OPTARG ;; d) domain=$OPTARG ;; *) usage ;; esac
     done
     [[ $name =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "Invalid name '$name' (use a-z, 0-9, -)"
     [[ $type =~ ^(wp|php|static)$ ]] || die "Unknown type '$type'"
+    domain=${domain:-$name.localhost}
+    validate_domain "$domain"
+    local tls=""
+    [[ $domain == *.localhost ]] && tls="      caddy.tls: internal"  # real domains get Let's Encrypt
     mkdir -p "$CONF"
-    printf 'NAME=%s\nTYPE=%s\n' "$name" "$type" > "$CONF/.env"
+    printf 'NAME=%s\nTYPE=%s\nDOMAIN=%s\n' "$name" "$type" "$domain" > "$CONF/.env"
 
     local image="php:apache" extra="" db=""
     case $type in
@@ -87,8 +91,8 @@ services:
       - ..:$root
 $extra
     labels:
-      caddy: \${NAME}.localhost
-      caddy.tls: internal
+      caddy: \${DOMAIN}
+$tls
       caddy.reverse_proxy: "{{upstreams 80}}"
     networks: [default, weser-proxy]
 YML
@@ -115,7 +119,7 @@ YML
 cmd_up() {
     need docker; load
     docker info >/dev/null 2>&1 || die "Docker daemon is not reachable"
-    ensure_proxy && dc up -d && info "https://$NAME.localhost"
+    ensure_proxy && dc up -d && info "https://$DOMAIN"
 }
 
 cmd_down() { load; dc down; }
