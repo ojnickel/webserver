@@ -16,6 +16,7 @@ usage() {
     echo "  vhost list        List existing virtual hosts"
     echo "  delete vhost      Delete virtual host and its certificate"
     echo "  ssl               Generate SSL certificates"
+    echo "  project           DDEV-like Docker projects (init|up|down|rm|list)"
     echo "  info              Show installed stack components and versions"
     echo ""
     echo "Examples:"
@@ -71,6 +72,10 @@ case "$command" in
     ssl)
         check_script_exists "create-ssl-cert.sh"
         exec "$SCRIPT_DIR/src/create-ssl-cert.sh" "$@"
+        ;;
+    project)
+        check_script_exists "project.sh"
+        exec "$SCRIPT_DIR/src/project.sh" "$@"
         ;;
     info)
         check_script_exists "stack-info.sh"
