@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# DDEV-like local projects: one docker compose per project behind a shared Traefik.
-# Sites are served at https://<name>.localhost (no hosts entry or root needed).
+# DDEV-like local projects: one docker compose per project behind a shared Caddy.
+# Sites are served at https://<name>.localhost (Caddy's internal CA; no hosts entry or root needed).
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # shellcheck source=lib/common.sh
@@ -14,7 +14,7 @@ usage() {
     echo "  init [-t wp|php|static] [-n name]  Write $CONF/compose.yml in the current directory"
     echo "  up                                 Start proxy + project, print URL"
     echo "  down                               Stop project (keeps database)"
-    echo "  rm                                 Stop project and delete its database and cert"
+    echo "  rm                                 Stop project and delete its database"
     echo "  list                               Show running weser projects"
     exit 1
 }
@@ -25,28 +25,22 @@ load() { [[ -f $CONF/.env ]] || die "No $CONF/.env here; run: weser project init
 dc() { docker compose -p "weser-$NAME" -f "$CONF/compose.yml" --env-file "$CONF/.env" "$@"; }
 
 ensure_proxy() {
-    mkdir -p "$PROXY_DIR/certs" "$PROXY_DIR/dynamic"
+    mkdir -p "$PROXY_DIR"
     docker network inspect weser-proxy >/dev/null 2>&1 || docker network create weser-proxy >/dev/null
     cat > "$PROXY_DIR/compose.yml" <<'YML'
 services:
-  traefik:
-    image: traefik:v3
+  caddy:
+    image: lucaslorentz/caddy-docker-proxy:ci-alpine
     restart: unless-stopped
-    command:
-      - --providers.docker=true
-      - --providers.docker.exposedbydefault=false
-      - --providers.docker.network=weser-proxy
-      - --providers.file.directory=/dynamic
-      - --providers.file.watch=true
-      - --entrypoints.web.address=:80
-      - --entrypoints.websecure.address=:443
-      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+    environment:
+      CADDY_INGRESS_NETWORKS: weser-proxy
     ports: ["80:80", "443:443"]
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./dynamic:/dynamic:ro
-      - ./certs:/certs:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - caddy_data:/data
     networks: [weser-proxy]
+volumes:
+  caddy_data:
 networks:
   weser-proxy:
     external: true
@@ -93,11 +87,9 @@ services:
       - ..:$root
 $extra
     labels:
-      - traefik.enable=true
-      - traefik.docker.network=weser-proxy
-      - traefik.http.routers.\${NAME}.rule=Host(\`\${NAME}.localhost\`)
-      - traefik.http.routers.\${NAME}.entrypoints=websecure
-      - traefik.http.routers.\${NAME}.tls=true
+      caddy: \${NAME}.localhost
+      caddy.tls: internal
+      caddy.reverse_proxy: "{{upstreams 80}}"
     networks: [default, weser-proxy]
 YML
         if [[ $db ]]; then
@@ -121,24 +113,18 @@ YML
 }
 
 cmd_up() {
-    need docker; need mkcert; load
+    need docker; load
     docker info >/dev/null 2>&1 || die "Docker daemon is not reachable"
-    local host="$NAME.localhost" c="$PROXY_DIR/certs"
-    mkdir -p "$c" "$PROXY_DIR/dynamic"
-    [[ -f $c/$host.pem ]] || mkcert -cert-file "$c/$host.pem" -key-file "$c/$host-key.pem" "$host" >/dev/null
-    printf 'tls:\n  certificates:\n    - certFile: /certs/%s.pem\n      keyFile: /certs/%s-key.pem\n' "$host" "$host" \
-        > "$PROXY_DIR/dynamic/$NAME.yml"
-    ensure_proxy && dc up -d && info "https://$host"
+    ensure_proxy && dc up -d && info "https://$NAME.localhost"
 }
 
 cmd_down() { load; dc down; }
 
 cmd_rm() {
     load
-    read -r -p "Delete containers, database volume and cert for '$NAME'? [y/N] " a
+    read -r -p "Delete containers and database volume for '$NAME'? [y/N] " a
     [[ $a =~ ^[Yy]$ ]] || exit 1
     dc down -v
-    rm -f "$PROXY_DIR/dynamic/$NAME.yml" "$PROXY_DIR/certs/$NAME.localhost.pem" "$PROXY_DIR/certs/$NAME.localhost-key.pem"
 }
 
 cmd_list() {
