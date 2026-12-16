@@ -46,6 +46,11 @@ Key options:
 - `-k` Key size (default: 4096)
 - `-v` Validity days (default: 365)
 
+### Docker Projects (DDEV-like)
+- `./src/project.sh` (`weser project init|up|down|rm|list`) - one Docker Compose stack per project behind a shared Traefik proxy; no root needed, requires `mkcert`
+- `init -t wp|php|static [-n name]` writes `.weser/compose.yml` and `.weser/.env` in the current directory; host is always `<name>.localhost` with a per-project mkcert cert
+- Proxy and certs live in `~/.local/share/weser/proxy`; only `static` has been tested end to end
+
 ## Architecture
 
 ### Distribution Support
