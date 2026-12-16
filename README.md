@@ -70,6 +70,37 @@ sudo ./src/create-vhost.sh -n example.com -l
 ./src/create-ssl-cert.sh -d example.com -t 1
 ```
 
+## Docker projects (`weser project`)
+
+A small DDEV-like tool: one Docker Compose stack per project behind a shared **Traefik** proxy. Sites get `https://<name>.localhost` with a `mkcert` certificate (browser-trusted after `mkcert -install`).
+
+```bash
+cd ~/sites/blog
+weser project init -t wp            # wp | php | static (default: wp)
+weser project up                    # https://blog.localhost
+weser project list
+weser project down                  # stop, keep database
+weser project rm                    # stop and delete database volume
+
+```
+
+Options for `init`: `-t` type, `-n` name (default: directory name). Hostname is always `<name>.localhost`; there is no public-domain/Let's Encrypt option on this branch.
+Generated files live in `.weser/` of the project (add it to `.gitignore`); the proxy lives in `~/.local/share/weser/proxy`.
+
+| Type | Image | Database |
+|------|-------|----------|
+| `wp` | `wordpress:apache` | MariaDB 11 (user/password/db: `wp`) |
+| `php` | `php:apache` (no `mysqli`; build your own image if needed) | MariaDB 11 |
+| `static` | `nginx:alpine` | none |
+
+Notes:
+- Needs Docker with the `docker compose` plugin; ports 80 and 443 must be free (stop host nginx/Apache).
+- Needs `mkcert` (run `mkcert -install` once). Certs are created per project in `~/.local/share/weser/proxy/certs`.
+- The proxy mounts the Docker socket. Local use only unless you harden it.
+- The default DB password is `wp`; change it in `.weser/compose.yml` before exposing a site.
+- Tested: `static` on Arch/WSL2. `wp` and `php` generate valid compose files but are untested; Gentoo and Ubuntu are untested.
+- Alternative: branch `try-caddy` is a bit shorter and supports `-d <domain>` with Let's Encrypt, but needs a one-time CA trust step.
+
 ## Supported Distributions
 
 Detected automatically from `/etc/os-release` (`ID` and `ID_LIKE`, so derivatives such as Mint, Pop!_OS, Manjaro or EndeavourOS work too):
