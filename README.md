@@ -99,7 +99,7 @@ Notes:
 - The proxy mounts the Docker socket. Local use only unless you harden it.
 - The default DB password is `wp`; change it in `.weser/compose.yml` before exposing a site.
 - Tested on Arch/WSL2: `static`, `wp` and `php` (Apache workers run as `www-data` remapped to your uid, so files stay yours); Gentoo and Ubuntu are untested.
-- Alternative: branch `try-caddy` is a bit shorter and supports `-d <domain>` with Let's Encrypt, but needs a one-time CA trust step.
+- Alternatives: branch `try-traefik-nginx` (nginx + PHP-FPM + Redis, no `.htaccess`); branch `try-caddy` (shorter, supports `-d <domain>` with Let's Encrypt, one-time CA trust step).
 
 ## Supported Distributions
 
