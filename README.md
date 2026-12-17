@@ -101,7 +101,7 @@ Notes:
 - Browser trust for `*.localhost`: Caddy's CA is not installed in your browser. Copy `/data/caddy/pki/authorities/local/root.crt` out of the proxy container and trust it once, or use `curl -k`.
 - The proxy mounts the Docker socket. Local use only unless you harden it.
 - The default DB password is `wp`; change it in `.weser/compose.yml` before exposing a site.
-- Tested: `static` on Arch/WSL2. `wp` and `php` generate valid compose files but are untested; Gentoo and Ubuntu are untested.
+- Tested on Arch/WSL2: `static` and `wp` (install, front page, files owned by you). `php` is untested; Gentoo and Ubuntu are untested.
 - Alternative: branch `try-ddev` uses Traefik + `mkcert` (browser-trusted local certs, more code).
 
 ## Supported Distributions

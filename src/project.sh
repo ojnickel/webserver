@@ -61,22 +61,28 @@ cmd_init() {
     local tls=""
     [[ $domain == *.localhost ]] && tls="      caddy.tls: internal"  # real domains get Let's Encrypt
     mkdir -p "$CONF"
-    printf 'NAME=%s\nTYPE=%s\nDOMAIN=%s\n' "$name" "$type" "$domain" > "$CONF/.env"
+    printf 'NAME=%s\nTYPE=%s\nDOMAIN=%s\nHOST_UID=%s\nHOST_GID=%s\n' "$name" "$type" "$domain" "$(id -u)" "$(id -g)" > "$CONF/.env"
 
     local image="php:apache" extra="" db=""
     case $type in
         wp)     image="wordpress:apache" ;;
         static) image="nginx:alpine" ;;
     esac
+    # Apache runs as the host user so project files stay editable (images ignore --user on port 80).
+    local runas='      APACHE_RUN_USER: "#${HOST_UID}"
+      APACHE_RUN_GROUP: "#${HOST_GID}"'
     case $type in
-        wp)  extra='    environment:
+        wp)  extra="    environment:
+$runas"'
       WORDPRESS_DB_HOST: db
       WORDPRESS_DB_USER: wp
       WORDPRESS_DB_PASSWORD: wp
       WORDPRESS_DB_NAME: wp
     depends_on: [db]'
              db=1 ;;
-        php) extra='    depends_on: [db]'; db=1 ;;
+        php) extra="    environment:
+$runas
+    depends_on: [db]"; db=1 ;;
     esac
     local root=/var/www/html
     [[ $type == static ]] && root=/usr/share/nginx/html

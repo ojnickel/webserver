@@ -49,7 +49,7 @@ Key options:
 ### Docker Projects (DDEV-like)
 - `./src/project.sh` (`weser project init|up|down|rm|list`) - one Docker Compose stack per project behind a shared Caddy proxy (`caddy-docker-proxy`); no root needed
 - `init -t wp|php|static [-n name] [-d domain]` writes `.weser/compose.yml` and `.weser/.env` in the current directory; default host is `<name>.localhost` (Caddy internal CA), a real `-d` domain gets Let's Encrypt
-- Proxy lives in `~/.local/share/weser/proxy`; only `static` has been tested end to end
+- Proxy lives in `~/.local/share/weser/proxy`; `static` and `wp` tested end to end; Apache runs as the host uid (`APACHE_RUN_USER`) so files stay editable
 
 ## Architecture
 
