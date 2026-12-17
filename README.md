@@ -102,7 +102,7 @@ Notes:
 - The proxy mounts the Docker socket. Local use only unless you harden it.
 - The default DB password is `wp`; change it in `.weser/compose.yml` before exposing a site.
 - Tested on Arch/WSL2: `static`, `wp` and `php` (Apache workers run as `www-data` remapped to your uid, so files stay yours); Gentoo and Ubuntu are untested.
-- Alternative: branch `try-ddev` uses Traefik + `mkcert` (browser-trusted local certs, more code).
+- Alternatives: branch `try-traefik-apache` (Traefik + `mkcert`, browser-trusted local certs); branch `try-traefik-nginx` (Traefik + nginx + PHP-FPM + Redis).
 
 ## Supported Distributions
 
