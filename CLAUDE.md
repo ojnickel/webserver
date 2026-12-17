@@ -47,7 +47,7 @@ Key options:
 - `-v` Validity days (default: 365)
 
 ### Docker Projects (DDEV-like)
-- `./src/project.sh` (`weser project init|up|down|rm|list`) - one Docker Compose stack per project behind a shared Traefik proxy; services per project: nginx (web, Traefik labels) + PHP-FPM (`wordpress:fpm`/`php:fpm`) + MariaDB + Redis; no root needed, requires `mkcert`
+- `./src/project.sh` (`weser project init|up|down|rm [-y]|list|status|wp`) - one Docker Compose stack per project behind a shared Traefik proxy; services per project: nginx (web, Traefik labels) + PHP-FPM (`wordpress:fpm`/`php:fpm`) + MariaDB + Redis; no root needed, requires `mkcert`; `wp` runs WP-CLI via a `cli` service (`wordpress:cli`, compose profile `cli`, host uid) and keeps stdout clean (`--progress quiet`) because ww-wpms uses it as `WP_CLI_PATH`
 - `init -t wp|php|static [-n name]` writes `.weser/compose.yml` and `.weser/.env` in the current directory; host is always `<name>.localhost` with a per-project mkcert cert
 - Proxy and certs live in `~/.local/share/weser/proxy`; all three types tested end to end; nginx config is written to `.weser/nginx.conf` (sets `HTTPS on` for FastCGI); the PHP entrypoint remaps www-data to the host uid/gid (`APACHE_RUN_USER=#uid` silently leaves workers as root)
 

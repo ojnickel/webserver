@@ -14,8 +14,10 @@ usage() {
     echo "  init [-t wp|php|static] [-n name]  Write $CONF/compose.yml in the current directory"
     echo "  up                                 Start proxy + project, print URL"
     echo "  down                               Stop project (keeps database)"
-    echo "  rm                                 Stop project and delete its database and cert"
+    echo "  rm [-y]                            Stop project and delete its database and cert"
     echo "  list                               Show running weser projects"
+    echo "  status                             Exit 0 if this project's web container runs"
+    echo "  wp <args>                          Run WP-CLI in this project (wp type, as your uid)"
     exit 1
 }
 
@@ -125,6 +127,24 @@ YML
   redis:
     image: redis:alpine
     restart: unless-stopped
+YML
+            # WP-CLI for `weser project wp ...`; profile keeps it out of `up`.
+            [[ $type == wp ]] && cat <<'YML'
+  cli:
+    image: wordpress:cli
+    profiles: [cli]
+    user: "${HOST_UID}:${HOST_GID}"
+    volumes:
+      - ..:/var/www/html
+    environment:
+      HOME: /tmp
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: wp
+      WORDPRESS_DB_NAME: wp
+    depends_on: [db]
+YML
+            cat <<'YML'
 volumes:
   dbdata:
 YML
@@ -167,11 +187,17 @@ cmd_down() { load; dc down; }
 
 cmd_rm() {
     load
-    read -r -p "Delete containers, database volume and cert for '$NAME'? [y/N] " a
-    [[ $a =~ ^[Yy]$ ]] || exit 1
+    if [[ ${1:-} != -y ]]; then
+        read -r -p "Delete containers, database volume and cert for '$NAME'? [y/N] " a
+        [[ $a =~ ^[Yy]$ ]] || exit 1
+    fi
     dc down -v
     rm -f "$PROXY_DIR/dynamic/$NAME.yml" "$PROXY_DIR/certs/$NAME.localhost.pem" "$PROXY_DIR/certs/$NAME.localhost-key.pem"
 }
+
+cmd_status() { load; [[ -n $(dc ps -q --status running web 2>/dev/null) ]]; }
+
+cmd_wp() { load; [[ $TYPE == wp ]] || die "wp only works for type wp"; dc --progress quiet --profile cli run --rm -T cli wp "$@"; }
 
 cmd_list() {
     docker ps --filter label=com.docker.compose.project --format '{{.Label "com.docker.compose.project"}}\t{{.Names}}\t{{.Status}}' \
@@ -184,7 +210,9 @@ case $sub in
     init) cmd_init "$@" ;;
     up) cmd_up ;;
     down) cmd_down ;;
-    rm) cmd_rm ;;
+    rm) cmd_rm "$@" ;;
     list) cmd_list ;;
+    status) cmd_status ;;
+    wp) cmd_wp "$@" ;;
     *) usage ;;
 esac

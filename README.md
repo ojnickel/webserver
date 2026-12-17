@@ -81,6 +81,8 @@ weser project up                    # https://blog.localhost
 weser project list
 weser project down                  # stop, keep database
 weser project rm                    # stop and delete database volume
+weser project status                # exit 0 if running (for scripts)
+weser project wp plugin list        # WP-CLI inside the project (wp type, runs as your uid)
 
 ```
 
