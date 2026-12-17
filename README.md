@@ -98,7 +98,7 @@ Notes:
 - Needs `mkcert` (run `mkcert -install` once). Certs are created per project in `~/.local/share/weser/proxy/certs`.
 - The proxy mounts the Docker socket. Local use only unless you harden it.
 - The default DB password is `wp`; change it in `.weser/compose.yml` before exposing a site.
-- Tested: `static` on Arch/WSL2. `wp` and `php` generate valid compose files but are untested; Gentoo and Ubuntu are untested.
+- Tested on Arch/WSL2: `static` and `wp` (install, front page, files owned by you). `php` is untested; Gentoo and Ubuntu are untested.
 - Alternative: branch `try-caddy` is a bit shorter and supports `-d <domain>` with Let's Encrypt, but needs a one-time CA trust step.
 
 ## Supported Distributions
