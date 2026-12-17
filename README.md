@@ -72,6 +72,8 @@ sudo ./src/create-vhost.sh -n example.com -l
 
 ## Docker projects (`weser project`)
 
+Full step-by-step guide (setup, ww-wpms docker mode, VPS, troubleshooting): [docs/weser-docker-guide.md](docs/weser-docker-guide.md)
+
 A small DDEV-like tool: one Docker Compose stack per project behind a shared **Traefik** proxy, with nginx + PHP-FPM + MariaDB + Redis per project. Sites get `https://<name>.localhost` with a `mkcert` certificate (browser-trusted after `mkcert -install`).
 
 ```bash
