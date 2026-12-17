@@ -63,16 +63,20 @@ cmd_init() {
     mkdir -p "$CONF"
     printf 'NAME=%s\nTYPE=%s\nDOMAIN=%s\nHOST_UID=%s\nHOST_GID=%s\n' "$name" "$type" "$domain" "$(id -u)" "$(id -g)" > "$CONF/.env"
 
-    local image="php:apache" extra="" db=""
+    local image="php:apache" entry=docker-php-entrypoint extra="" db=""
     case $type in
-        wp)     image="wordpress:apache" ;;
+        wp)     image="wordpress:apache"; entry=docker-entrypoint.sh ;;
         static) image="nginx:alpine" ;;
     esac
-    # Apache runs as the host user so project files stay editable (images ignore --user on port 80).
-    local runas='      APACHE_RUN_USER: "#${HOST_UID}"
-      APACHE_RUN_GROUP: "#${HOST_GID}"'
+    # Give www-data the host uid/gid so Apache workers (not root) own and edit project files.
+    # APACHE_RUN_USER="#uid" does not work: Apache needs a passwd entry and silently stays root.
+    local runas='      HOST_UID: ${HOST_UID}
+      HOST_GID: ${HOST_GID}'
+    local remap="    entrypoint: [sh, -c, 'sed -i \"s/^www-data:x:33:33:/www-data:x:\$\$HOST_UID:\$\$HOST_GID:/\" /etc/passwd; sed -i \"s/^www-data:x:33:/www-data:x:\$\$HOST_GID:/\" /etc/group; exec $entry \"\$\$@\"', --]
+    command: [apache2-foreground]"
     case $type in
-        wp)  extra="    environment:
+        wp)  extra="$remap
+    environment:
 $runas"'
       WORDPRESS_DB_HOST: db
       WORDPRESS_DB_USER: wp
@@ -80,7 +84,8 @@ $runas"'
       WORDPRESS_DB_NAME: wp
     depends_on: [db]'
              db=1 ;;
-        php) extra="    environment:
+        php) extra="$remap
+    environment:
 $runas
     depends_on: [db]"; db=1 ;;
     esac
