@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DDEV-like local projects: one docker compose per project behind a shared Traefik.
+# DDEV-like local projects: one docker compose per project behind a shared Traefik (nginx + PHP-FPM + MariaDB + Redis).
 # Sites are served at https://<name>.localhost (no hosts entry or root needed).
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -65,32 +65,6 @@ cmd_init() {
     mkdir -p "$CONF"
     printf 'NAME=%s\nTYPE=%s\nHOST_UID=%s\nHOST_GID=%s\n' "$name" "$type" "$(id -u)" "$(id -g)" > "$CONF/.env"
 
-    local image="php:apache" entry=docker-php-entrypoint extra="" db=""
-    case $type in
-        wp)     image="wordpress:apache"; entry=docker-entrypoint.sh ;;
-        static) image="nginx:alpine" ;;
-    esac
-    # Give www-data the host uid/gid so Apache workers (not root) own and edit project files.
-    # APACHE_RUN_USER="#uid" does not work: Apache needs a passwd entry and silently stays root.
-    local runas='      HOST_UID: ${HOST_UID}
-      HOST_GID: ${HOST_GID}'
-    local remap="    entrypoint: [sh, -c, 'sed -i \"s/^www-data:x:33:33:/www-data:x:\$\$HOST_UID:\$\$HOST_GID:/\" /etc/passwd; sed -i \"s/^www-data:x:33:/www-data:x:\$\$HOST_GID:/\" /etc/group; exec $entry \"\$\$@\"', --]
-    command: [apache2-foreground]"
-    case $type in
-        wp)  extra="$remap
-    environment:
-$runas"'
-      WORDPRESS_DB_HOST: db
-      WORDPRESS_DB_USER: wp
-      WORDPRESS_DB_PASSWORD: wp
-      WORDPRESS_DB_NAME: wp
-    depends_on: [db]'
-             db=1 ;;
-        php) extra="$remap
-    environment:
-$runas
-    depends_on: [db]"; db=1 ;;
-    esac
     local root=/var/www/html
     [[ $type == static ]] && root=/usr/share/nginx/html
 
@@ -98,21 +72,47 @@ $runas
         cat <<YML
 services:
   web:
-    image: $image
+    image: nginx:alpine
     restart: unless-stopped
     volumes:
       - ..:$root
-$extra
+YML
+        [[ $type != static ]] && echo '      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro'
+        cat <<'YML'
     labels:
       - traefik.enable=true
       - traefik.docker.network=weser-proxy
-      - traefik.http.routers.\${NAME}.rule=Host(\`\${NAME}.localhost\`)
-      - traefik.http.routers.\${NAME}.entrypoints=websecure
-      - traefik.http.routers.\${NAME}.tls=true
+      - traefik.http.routers.${NAME}.rule=Host(`${NAME}.localhost`)
+      - traefik.http.routers.${NAME}.entrypoints=websecure
+      - traefik.http.routers.${NAME}.tls=true
     networks: [default, weser-proxy]
 YML
-        if [[ $db ]]; then
+        if [[ $type != static ]]; then
+            local image=php:fpm entry=docker-php-entrypoint
+            [[ $type == wp ]] && image=wordpress:fpm entry=docker-entrypoint.sh
+            # Give www-data the host uid/gid so FPM workers (not root) own and edit project files.
+            cat <<YML
+    depends_on: [php]
+  php:
+    image: $image
+    restart: unless-stopped
+    volumes:
+      - ..:/var/www/html
+    entrypoint: [sh, -c, 'sed -i "s/^www-data:x:33:33:/www-data:x:\$\$HOST_UID:\$\$HOST_GID:/" /etc/passwd; sed -i "s/^www-data:x:33:/www-data:x:\$\$HOST_GID:/" /etc/group; exec $entry "\$\$@"', --]
+    command: [php-fpm]
+    environment:
+      HOST_UID: \${HOST_UID}
+      HOST_GID: \${HOST_GID}
+YML
+            [[ $type == wp ]] && cat <<'YML'
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: wp
+      WORDPRESS_DB_PASSWORD: wp
+      WORDPRESS_DB_NAME: wp
+      WORDPRESS_CONFIG_EXTRA: "define('WP_REDIS_HOST', 'redis');"
+YML
             cat <<'YML'
+    depends_on: [db, redis]
   db:
     image: mariadb:11
     restart: unless-stopped
@@ -122,12 +122,33 @@ YML
       MARIADB_USER: wp
       MARIADB_PASSWORD: wp
     volumes: [dbdata:/var/lib/mysql]
+  redis:
+    image: redis:alpine
+    restart: unless-stopped
 volumes:
   dbdata:
 YML
         fi
         printf 'networks:\n  weser-proxy:\n    external: true\n'
     } > "$CONF/compose.yml"
+
+    # TLS ends at Traefik, so tell PHP the request was HTTPS (avoids WP redirect loops).
+    [[ $type != static ]] && cat > "$CONF/nginx.conf" <<'NGX'
+server {
+    listen 80;
+    root /var/www/html;
+    index index.php index.html;
+    client_max_body_size 64m;
+    location / { try_files $uri $uri/ /index.php?$args; }
+    location ~ \.php$ {
+        try_files $uri =404;
+        fastcgi_pass php:9000;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param HTTPS on;
+    }
+}
+NGX
     info "Wrote $CONF/compose.yml ($type, name: $name). Add '$CONF/' to .gitignore."
 }
 

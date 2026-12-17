@@ -72,7 +72,7 @@ sudo ./src/create-vhost.sh -n example.com -l
 
 ## Docker projects (`weser project`)
 
-A small DDEV-like tool: one Docker Compose stack per project behind a shared **Traefik** proxy. Sites get `https://<name>.localhost` with a `mkcert` certificate (browser-trusted after `mkcert -install`).
+A small DDEV-like tool: one Docker Compose stack per project behind a shared **Traefik** proxy, with nginx + PHP-FPM + MariaDB + Redis per project. Sites get `https://<name>.localhost` with a `mkcert` certificate (browser-trusted after `mkcert -install`).
 
 ```bash
 cd ~/sites/blog
@@ -87,19 +87,21 @@ weser project rm                    # stop and delete database volume
 Options for `init`: `-t` type, `-n` name (default: directory name). Hostname is always `<name>.localhost`; there is no public-domain/Let's Encrypt option on this branch.
 Generated files live in `.weser/` of the project (add it to `.gitignore`); the proxy lives in `~/.local/share/weser/proxy`.
 
-| Type | Image | Database |
-|------|-------|----------|
-| `wp` | `wordpress:apache` | MariaDB 11 (user/password/db: `wp`) |
-| `php` | `php:apache` (no `mysqli`; build your own image if needed) | MariaDB 11 |
+| Type | Containers | Notes |
+|------|------------|-------|
+| `wp` | `nginx:alpine` + `wordpress:fpm` + `mariadb:11` + `redis:alpine` | DB user/password/db: `wp`; `WP_REDIS_HOST=redis` is set, install the *Redis Object Cache* plugin to use it |
+| `php` | `nginx:alpine` + `php:fpm` + `mariadb:11` + `redis:alpine` | `php:fpm` has no `mysqli`/`pdo_mysql` or `redis` extension; build your own image if needed |
 | `static` | `nginx:alpine` | none |
+
+The nginx config is generated as `.weser/nginx.conf` (edit it for custom rules). `.htaccess` files are ignored, so Apache-only plugin rules (Wordfence, W3TC, ...) must be ported to nginx.
 
 Notes:
 - Needs Docker with the `docker compose` plugin; ports 80 and 443 must be free (stop host nginx/Apache).
 - Needs `mkcert` (run `mkcert -install` once). Certs are created per project in `~/.local/share/weser/proxy/certs`.
 - The proxy mounts the Docker socket. Local use only unless you harden it.
 - The default DB password is `wp`; change it in `.weser/compose.yml` before exposing a site.
-- Tested on Arch/WSL2: `static`, `wp` and `php` (Apache workers run as `www-data` remapped to your uid, so files stay yours); Gentoo and Ubuntu are untested.
-- Alternative: branch `try-caddy` is a bit shorter and supports `-d <domain>` with Let's Encrypt, but needs a one-time CA trust step.
+- Tested on Arch/WSL2: `static`, `wp` and `php` (PHP-FPM workers run as `www-data` remapped to your uid, so files stay yours); Gentoo and Ubuntu are untested.
+- Alternatives: branch `try-traefik-apache` (same proxy, one Apache container per site, `.htaccess` works); branch `try-caddy` (Caddy + Apache, supports `-d <domain>` with Let's Encrypt).
 
 ## Supported Distributions
 
