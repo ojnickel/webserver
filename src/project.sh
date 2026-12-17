@@ -124,6 +124,10 @@ YML
       MARIADB_USER: wp
       MARIADB_PASSWORD: wp
     volumes: [dbdata:/var/lib/mysql]
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      retries: 60
   redis:
     image: redis:alpine
     restart: unless-stopped
@@ -142,7 +146,8 @@ YML
       WORDPRESS_DB_USER: wp
       WORDPRESS_DB_PASSWORD: wp
       WORDPRESS_DB_NAME: wp
-    depends_on: [db]
+    depends_on:
+      db: {condition: service_healthy}   # first start: MariaDB needs a few seconds to init
 YML
             cat <<'YML'
 volumes:
