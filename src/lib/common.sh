@@ -276,6 +276,13 @@ secure_mariadb() {
 }
 
 # ---------------------------------------------------------------------------
+# Settings from .env next to weser (KEY=value). Parsed, not sourced: we run as root.
+# ---------------------------------------------------------------------------
+env_get() {
+    sed -n "s/^$1=//p" "$SCRIPT_DIR/../.env" 2>/dev/null | tail -1 | tr -d "\"'\r"
+}
+
+# ---------------------------------------------------------------------------
 # Certificates
 # ---------------------------------------------------------------------------
 # Certs live in the invoking user's home, even when the script runs via sudo,

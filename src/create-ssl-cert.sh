@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
 # Default values
 CERT_NAME=""
-EMAIL="webmaster@nickel.icu"
+EMAIL="$(env_get WEBMASTER_EMAIL)"
 KEY_SIZE=4096
 DAYS_VALID=365
 BASE_DIR="$(default_cert_dir)"
@@ -21,7 +21,7 @@ usage() {
     echo "  -d  Domain name (required, e.g., example.com)"
     echo "  -a  Extra names for the certificate, space separated (optional)"
     echo "  -c  Certificate file name (optional, default is the domain name)"
-    echo "  -m  E-Mail for Let's Encrypt (optional, default is $EMAIL)"
+    echo "  -m  E-Mail for Let's Encrypt (default: WEBMASTER_EMAIL in .env${EMAIL:+, now $EMAIL})"
     echo "  -k  RSA key size for self-signed certs (optional, default is 4096)"
     echo "  -v  Validity in days for self-signed certs (optional, default is 365)"
     echo "  -o  Output directory (optional, default is ~/.local/certs/)"
@@ -94,6 +94,7 @@ generate_mkcert() {
 
 use_lets_encrypt() {
     info "Using Let's Encrypt certificate with Certbot..."
+    [[ -n "$EMAIL" ]] || die "Let's Encrypt needs an e-mail: set WEBMASTER_EMAIL in .env or pass -m."
     command -v certbot &>/dev/null || die "certbot is not installed. Install it with your package manager (plus certbot-nginx/certbot-apache plugin)."
 
     local -a domains=(-d "$DOMAIN_NAME")
@@ -135,7 +136,7 @@ done
 [[ -n "${DOMAIN_NAME:-}" ]] || usage
 validate_domain "$DOMAIN_NAME"
 validate_domain_list "$ALIASES"
-validate_email "$EMAIL"
+[[ -z "$EMAIL" ]] || validate_email "$EMAIL"
 [[ "$KEY_SIZE" =~ ^(2048|3072|4096|8192)$ ]] || die "key size must be 2048, 3072, 4096 or 8192."
 [[ "$DAYS_VALID" =~ ^[0-9]+$ ]] && (( DAYS_VALID > 0 )) || die "validity must be a positive number of days."
 DIRNAME="${DIRNAME:-$DOMAIN_NAME}"

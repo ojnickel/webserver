@@ -8,10 +8,11 @@ Automated shell scripts for setting up web servers with common configurations on
   - LAMP (Linux, Apache, MySQL/MariaDB, PHP)
   - LEMP (Linux, Nginx, MySQL/MariaDB, PHP)
 - **Virtual Host Management**
-  - Apache and Nginx virtual host creation
+  - Apache and Nginx virtual host creation, listing and deletion
   - Automatic configuration for different distributions
+  - PHP-FPM auto-detected for Nginx vhosts (`-p` to disable)
 - **SSL Certificate Management**
-  - Self-signed certificates (local development)
+  - mkcert certificates trusted by your browser (default), self-signed as fallback
   - Let's Encrypt integration with Certbot
   - Automatic HTTPS configuration
 - **Unified Command Interface**
@@ -29,22 +30,38 @@ Install the `weser` command dispatcher to your PATH:
 
 This will install `weser` to `~/.local/bin` and provide instructions for adding it to your PATH.
 
+Optional: put your webmaster e-mail (Apache `ServerAdmin`, Let's Encrypt) in a `.env` next to `weser`:
+
+```bash
+echo 'WEBMASTER_EMAIL=you@example.com' > .env
+```
+
 ## Quick Start
 
 ### Using weser (Recommended)
 
 ```bash
 # Install LAMP stack
-weser lamp
+sudo weser lamp
 
 # Install LEMP stack
-weser lemp
+sudo weser lemp
 
 # Create virtual host
-weser vhost -n example.com
+sudo weser vhost -n example.com
 
 # Create virtual host with SSL
-weser vhost -n example.com -l
+sudo weser vhost -n example.com -l
+
+# Create static (no PHP) Nginx virtual host
+sudo weser vhost -n example.com -p
+
+# List / delete virtual hosts
+weser vhost list
+sudo weser delete vhost -n example.com
+
+# Show installed stack components
+weser info
 
 # Generate SSL certificate
 weser ssl -d example.com
@@ -68,6 +85,16 @@ sudo ./src/create-vhost.sh -n example.com -l
 
 # Generate SSL Certificate
 ./src/create-ssl-cert.sh -d example.com -t 1
+```
+
+## Certificates
+
+Certificates live in `~/.local/certs/<domain>/` of the user who ran the command, even under `sudo`. `weser vhost -l` creates them as that user, so mkcert uses your own local CA (trusted after `mkcert -install`) and the files stay yours. Certificates in a custom `-k` directory are created as root.
+
+If older runs left root-owned files there, fix them once:
+
+```bash
+sudo chown -R "$USER": ~/.local/certs
 ```
 
 ## Supported Distributions

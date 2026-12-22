@@ -7,14 +7,14 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # Default values
 USE_IPV6=false
 SERVER_ALIAS=""
-EMAIL="webmaster@nickel.icu"
+EMAIL="$(env_get WEBMASTER_EMAIL)"
 SELF_SIGNED=0
 SSL_KEY_DIR="$(default_cert_dir)"
 WEB_SERVER="nginx"
 PHP=true
 
 usage() {
-    echo "Usage: sudo $0 -n <domain_name> [-t <document_root>] [-s <nginx|apache>] [-k <ssl_key_dir>] [-a <server_alias>] [-6] [-l]"
+    echo "Usage: sudo $0 -n <domain_name> [-t <document_root>] [-s <nginx|apache>] [-k <ssl_key_dir>] [-a <server_alias>] [-6] [-l] [-p]"
     echo "  -n  Domain name (required)"
     echo "  -t  Document root (optional, default is /var/www/html/<domain_name>)"
     echo "  -s  Web server (optional, default is nginx)"
@@ -22,7 +22,7 @@ usage() {
     echo "  -a  Server alias(es), space separated (optional)"
     echo "  -6  Also listen on IPv6"
     echo "  -l  Enable SSL (mkcert if installed, otherwise self-signed)"
-    echo "  -p  Enable PHP-FPM (default, auto-detects the socket)"
+    echo "  -p  Disable PHP-FPM (nginx; enabled by default, socket auto-detected)"
     exit 1
 }
 
@@ -31,7 +31,13 @@ ensure_ssl_cert() {
         local cert_type=1
         command -v mkcert &>/dev/null && cert_type=3
         info "No certificate found for $DOMAIN_NAME, generating one (type $cert_type)..."
-        "$SCRIPT_DIR/create-ssl-cert.sh" -d "$DOMAIN_NAME" -a "$SERVER_ALIAS" -t "$cert_type" -o "$SSL_KEY_DIR" \
+        # Generate as the invoking user so mkcert uses their CA and the files are theirs, not root's.
+        # shortcut: only for the default cert dir, a custom -k dir is still written as root.
+        local -a as_user=()
+        if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root && "$SSL_KEY_DIR" == "$(default_cert_dir)" ]]; then
+            as_user=(sudo -H -u "$SUDO_USER")
+        fi
+        "${as_user[@]}" "$SCRIPT_DIR/create-ssl-cert.sh" -d "$DOMAIN_NAME" -a "$SERVER_ALIAS" -t "$cert_type" -o "$SSL_KEY_DIR" \
             || die "certificate generation failed."
     fi
 
@@ -146,7 +152,7 @@ apache_body() {
     echo "    ServerName $DOMAIN_NAME"
     [[ -n "$SERVER_ALIAS" ]] && echo "    ServerAlias $SERVER_ALIAS"
     cat <<EOF
-    ServerAdmin $EMAIL
+    ServerAdmin ${EMAIL:-webmaster@localhost}
     DocumentRoot $DOC_ROOT
 
     <Directory $DOC_ROOT>
@@ -216,7 +222,7 @@ while getopts "t:n:s:k:a:6lp" opt; do
         a) SERVER_ALIAS=$OPTARG ;;
         6) USE_IPV6=true ;;
         l) SELF_SIGNED=1 ;;
-        p) PHP=true ;;
+        p) PHP=false ;;
         *) usage ;;
     esac
 done
@@ -230,6 +236,7 @@ if is_wsl && [[ "$DOMAIN_NAME" != *.localhost ]]; then
     info "WSL: also serving $DOMAIN_NAME.localhost (open it from Windows browsers)"
 fi
 validate_domain_list "$SERVER_ALIAS"
+[[ -z "$EMAIL" ]] || validate_email "$EMAIL"
 validate_web_server "$WEB_SERVER"
 SSL_KEY_DIR="${SSL_KEY_DIR%/}/"
 validate_path "$SSL_KEY_DIR"
