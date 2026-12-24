@@ -32,6 +32,10 @@ Key options:
 - `-a` Server alias
 - `-k` SSL directory (default: ~/.local/certs/)
 
+### Dashboard
+- `./src/tui.sh` (`weser tui`) - start/stop LAMP, LEMP, Docker and containers; turns single vhosts on/off (`set_site`); shows website status
+- Stack logic test (fake init system): `./tests/tui-test.sh`
+
 ### SSL Certificate Generation
 - `./src/create-ssl-cert.sh` - Generates self-signed certificates or configures Let's Encrypt
 

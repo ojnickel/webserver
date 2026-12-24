@@ -63,6 +63,9 @@ sudo weser delete vhost -n example.com
 # Show installed stack components
 weser info
 
+# Dashboard (without sudo: stacks and websites are view only)
+sudo weser tui
+
 # Generate SSL certificate
 weser ssl -d example.com
 
@@ -86,6 +89,12 @@ sudo ./src/create-vhost.sh -n example.com -l
 # Generate SSL Certificate
 ./src/create-ssl-cert.sh -d example.com -t 1
 ```
+
+## Dashboard
+
+`sudo weser tui` shows LAMP, LEMP, Docker containers and every weser vhost, refreshed every 10 seconds. Select a stack or container with the arrow keys and press Enter to start or stop it. Enter on a website turns only that site on or off: its config is taken out of use (Debian: `sites-enabled` link removed; Arch/Gentoo: renamed to `*.conf.disabled`), tested, and the web server reloaded. Files, certificate and database stay. A request for a turned-off site may still get the web server's default site. A website is "up" when it answers a local request with a status below 500; these checks appear in its access log.
+
+LAMP and LEMP can be installed together, but Apache and Nginx cannot both listen on ports 80/443. The dashboard offers to switch from one to the other. To run both, give one of them other ports (e.g. 8080/8443) in its config and vhosts. MariaDB is shared and keeps running while either stack is up.
 
 ## Certificates
 

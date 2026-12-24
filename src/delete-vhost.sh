@@ -21,10 +21,12 @@ delete_vhost() {
     local http="$VHOST_AVAIL_DIR/${DOMAIN_NAME}_http$VHOST_SUFFIX"
     local https="$VHOST_AVAIL_DIR/${DOMAIN_NAME}_https$VHOST_SUFFIX"
     local cert_dir="$SSL_KEY_DIR$DOMAIN_NAME"
+    local -a confs=("$http" "$https")
+    [[ -n "$VHOST_OFF" ]] && confs+=("$http$VHOST_OFF" "$https$VHOST_OFF")
 
     echo "This will delete:"
     local f
-    for f in "$http" "$https" "$cert_dir"; do
+    for f in "${confs[@]}" "$cert_dir"; do
         [[ -e "$f" ]] && echo "  $f"
     done
     echo "  hosts entry for: $DOMAIN_NAME"
@@ -41,7 +43,7 @@ delete_vhost() {
             rm -f "$VHOST_ENABLED_DIR/$(basename "$http")" "$VHOST_ENABLED_DIR/$(basename "$https")"
         fi
     fi
-    rm -f "$http" "$https"
+    rm -f "${confs[@]}"
 
     if [[ "$WEB_SERVER" == "apache" ]]; then
         apache_reload

@@ -20,8 +20,9 @@ list_vhosts() {
     [[ -d "$avail_dir" ]] || die "$avail_dir not found. Is $WEB_SERVER installed?"
 
     local domains
-    domains=$(find "$avail_dir" -maxdepth 1 \( -name "*_http${suffix}" -o -name "*_https${suffix}" \) 2>/dev/null \
-        | sed -e 's|.*/||' -e 's|\.conf$||' -e 's|_https\?$||' | sort -u)
+    domains=$(find "$avail_dir" -maxdepth 1 \( -name "*_http${suffix}" -o -name "*_https${suffix}" \
+        -o -name "*_http${suffix}${VHOST_OFF}" -o -name "*_https${suffix}${VHOST_OFF}" \) 2>/dev/null \
+        | sed -e 's|.*/||' -e 's|\.disabled$||' -e 's|\.conf$||' -e 's|_https\?$||' | sort -u)
 
     if [[ -z "$domains" ]]; then
         echo "No virtual hosts found in $avail_dir."
@@ -32,8 +33,8 @@ list_vhosts() {
     local domain http https enabled cert
     for domain in $domains; do
         http="-"; https="-"; enabled="-"; cert="-"
-        [[ -f "$avail_dir/${domain}_http${suffix}" ]] && http="yes"
-        [[ -f "$avail_dir/${domain}_https${suffix}" ]] && https="yes"
+        [[ -f "$avail_dir/${domain}_http${suffix}" || -f "$avail_dir/${domain}_http${suffix}${VHOST_OFF}" ]] && http="yes"
+        [[ -f "$avail_dir/${domain}_https${suffix}" || -f "$avail_dir/${domain}_https${suffix}${VHOST_OFF}" ]] && https="yes"
         [[ -e "$enabled_dir/${domain}_http${suffix}" || -e "$enabled_dir/${domain}_https${suffix}" ]] && enabled="yes"
         [[ -d "${SSL_KEY_DIR}${domain}" ]] && cert="yes"
         printf "%-40s %-6s %-6s %-8s %s\n" "$domain" "$http" "$https" "$enabled" "$cert"

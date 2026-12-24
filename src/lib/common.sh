@@ -6,7 +6,7 @@
 #   is_wsl / has_systemd
 #   require_root
 #   validate_domain / validate_domain_list / validate_path
-#   set_vhost_paths      -> VHOST_AVAIL_DIR, VHOST_ENABLED_DIR, VHOST_SUFFIX, LOG_DIR, SERVICE_NAME
+#   set_vhost_paths      -> VHOST_AVAIL_DIR, VHOST_ENABLED_DIR, VHOST_SUFFIX, VHOST_OFF, LOG_DIR, SERVICE_NAME
 #   svc / svc_enable     -> init-system agnostic service control
 #   find_php_fpm         -> prints a fastcgi_pass target (unix:/path or host:port)
 #   hosts_add / hosts_remove (/etc/hosts only)
@@ -93,6 +93,9 @@ validate_web_server() {
 # single include directory where every *.conf file is active.
 set_vhost_paths() {
     local server="$1"
+    # Extra suffix of a turned-off vhost; Debian drops the sites-enabled link instead.
+    VHOST_OFF=".disabled"
+    [[ "$DISTRO" == "debian" ]] && VHOST_OFF=""
     if [[ "$server" == "apache" ]]; then
         VHOST_SUFFIX=".conf"
         case "$DISTRO" in

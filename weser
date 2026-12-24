@@ -17,6 +17,7 @@ usage() {
     echo "  delete vhost      Delete virtual host and its certificate"
     echo "  ssl               Generate SSL certificates"
     echo "  info              Show installed stack components and versions"
+    echo "  tui               Dashboard: start/stop LAMP, LEMP, Docker; websites on/off"
     echo ""
     echo "Examples:"
     echo "  weser lamp                           # Setup LAMP stack"
@@ -75,6 +76,10 @@ case "$command" in
     info)
         check_script_exists "stack-info.sh"
         exec "$SCRIPT_DIR/src/stack-info.sh" "$@"
+        ;;
+    tui)
+        check_script_exists "tui.sh"
+        exec "$SCRIPT_DIR/src/tui.sh" "$@"
         ;;
     delete)
         subcommand="${1:-}"

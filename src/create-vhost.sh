@@ -258,6 +258,9 @@ ERROR_LOG="$LOG_DIR/${DOMAIN_NAME}_error.log"
 ACCESS_LOG="$LOG_DIR/${DOMAIN_NAME}_access.log"
 VHOST_CONF_HTTP="$VHOST_AVAIL_DIR/${DOMAIN_NAME}_http$VHOST_SUFFIX"
 VHOST_CONF_HTTPS="$VHOST_AVAIL_DIR/${DOMAIN_NAME}_https$VHOST_SUFFIX"
+if [[ -n "$VHOST_OFF" && ( -e "$VHOST_CONF_HTTP$VHOST_OFF" || -e "$VHOST_CONF_HTTPS$VHOST_OFF" ) ]]; then
+    die "$DOMAIN_NAME exists but is turned off. Turn it on in 'weser tui' or delete it first."
+fi
 
 if [[ "$WEB_SERVER" == "apache" ]]; then
     create_apache_vhost
