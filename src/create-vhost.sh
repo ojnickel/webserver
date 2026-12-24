@@ -86,12 +86,15 @@ nginx_body() {
     }
 EOF
     if [[ "$PHP" == true ]]; then
+        # Gentoo has no fastcgi.conf; its fastcgi_params already sets SCRIPT_FILENAME.
+        local params=fastcgi.conf
+        [[ -f /etc/nginx/fastcgi.conf ]] || params=fastcgi_params
         # try_files guards against executing uploaded non-PHP files via path info.
         cat <<EOF
 
     location ~ \.php\$ {
         try_files \$uri =404;
-        include fastcgi.conf;
+        include $params;
         fastcgi_index index.php;
         fastcgi_pass $PHP_FPM;
     }
