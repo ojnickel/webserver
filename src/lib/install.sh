@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Package installation helpers shared by create-lamp.sh and create-lemp.sh.
+# Package installation helpers shared by the create-lamp/lemp/docker scripts.
 # Requires lib/common.sh to be sourced first.
 
 PHP_VERSION=""

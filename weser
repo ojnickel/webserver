@@ -12,12 +12,13 @@ usage() {
     echo "Commands:"
     echo "  lamp              Setup LAMP (Linux, Apache, MySQL, PHP) stack"
     echo "  lemp              Setup LEMP (Linux, Nginx, MySQL, PHP) stack"
+    echo "  docker            Install Docker and Docker Compose"
     echo "  vhost             Create virtual host configuration"
     echo "  vhost list        List existing virtual hosts"
     echo "  delete vhost      Delete virtual host and its certificate"
     echo "  ssl               Generate SSL certificates"
     echo "  info              Show installed stack components and versions"
-    echo "  tui               Dashboard: start/stop LAMP, LEMP, Docker; websites on/off"
+    echo "  tui               Dashboard: install, start/stop LAMP, LEMP, Docker; websites on/off"
     echo ""
     echo "Examples:"
     echo "  weser lamp                           # Setup LAMP stack"
@@ -59,6 +60,10 @@ case "$command" in
     lemp)
         check_script_exists "create-lemp.sh"
         exec "$SCRIPT_DIR/src/create-lemp.sh" "$@"
+        ;;
+    docker)
+        check_script_exists "create-docker.sh"
+        exec "$SCRIPT_DIR/src/create-docker.sh" "$@"
         ;;
     vhost)
         if [[ "${1:-}" == "list" ]]; then

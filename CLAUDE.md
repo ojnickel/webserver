@@ -11,8 +11,9 @@ This repository contains shell scripts for automated server setup and configurat
 ### Server Stack Installation
 - `./src/create-lamp.sh` - Sets up Linux, Apache, MySQL/MariaDB, PHP stack
 - `./src/create-lemp.sh` - Sets up Linux, Nginx, MySQL/MariaDB, PHP stack
+- `./src/create-docker.sh` (`weser docker`) - Installs Docker and Compose from distro packages
 
-Both scripts:
+The LAMP/LEMP scripts:
 - Auto-detect Ubuntu/Debian, Arch or Gentoo (via `src/lib/common.sh`)
 - Require root privileges (run with sudo)
 - Auto-detect the latest installable PHP version
@@ -33,7 +34,7 @@ Key options:
 - `-k` SSL directory (default: ~/.local/certs/)
 
 ### Dashboard
-- `./src/tui.sh` (`weser tui`) - start/stop LAMP, LEMP, Docker and containers; turns single vhosts on/off (`set_site`); shows website status
+- `./src/tui.sh` (`weser tui`) - install (runs the `create-*.sh` scripts), start/stop LAMP, LEMP, Docker and containers; turns single vhosts on/off (`set_site`); shows website status
 - Stack logic test (fake init system): `./tests/tui-test.sh`
 
 ### SSL Certificate Generation

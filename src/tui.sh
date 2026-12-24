@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Terminal dashboard: start/stop LAMP, LEMP and Docker, turn websites on/off and show which respond.
+# Terminal dashboard: install and start/stop LAMP, LEMP and Docker, turn websites on/off and show which respond.
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # shellcheck source=lib/common.sh
@@ -192,12 +192,51 @@ stack_down() {
     MSG="${1^^} is down."
 }
 
+# run_installer <lamp|lemp|docker>   Leaves the dashboard so the installer can ask its questions.
+run_installer() {
+    local rc
+    trap : INT   # Ctrl-C stops the installer, not the dashboard
+    leave_screen
+    "$SCRIPT_DIR/create-$1.sh"; rc=$?
+    echo
+    read -r -p "Press Enter to return to the dashboard. "
+    enter_screen
+    trap 'exit 130' INT
+    find_fpm_service
+    refresh
+    return "$rc"
+}
+
+install_stack() {
+    local stack="$1" other=lemp web question
+    [[ "$stack" == lemp ]] && other=lamp
+    web=$(stack_web "$other")
+    question="Install ${stack^^}?"
+    [[ "${STATE[$web]}" == up ]] && question+=" $web will be stopped, both need ports 80/443."
+    ask "$question [y/N]"
+    [[ "$ANSWER" == [yY] ]] || return
+    if [[ "${STATE[$web]}" != up ]]; then
+        if run_installer "$stack"; then MSG="${stack^^} is installed."; else MSG="${stack^^} installation failed or was cancelled."; fi
+        return
+    fi
+    stack_down "$other" keep-db || return
+    if run_installer "$stack"; then
+        MSG="${stack^^} is installed. $web is stopped but still starts at boot; disable one of them."
+    elif [[ "${STATE[$(stack_web "$stack")]}" == up ]]; then
+        MSG="${stack^^} installation did not finish. $web is stopped."
+    elif stack_up "$other"; then
+        MSG="${stack^^} installation failed or was cancelled. $web is running again."
+    fi
+}
+
 toggle_stack() {
-    local stack="$1" state other=lemp web
+    local stack="$1" state other=lemp web part
     [[ "$stack" == lemp ]] && other=lamp
     state=$(stack_state "$stack")
-    [[ "$state" != missing ]] || { MSG="${stack^^} is not installed. Run: sudo weser $stack"; return; }
-    [[ $EUID -eq 0 ]] || { MSG="Starting/stopping needs root. Run: sudo weser tui"; return; }
+    [[ $EUID -eq 0 ]] || { MSG="Installing, starting and stopping need root. Run: sudo weser tui"; return; }
+    for part in $(stack_parts "$stack"); do
+        [[ "${STATE[$part]}" != missing ]] || { install_stack "$stack"; return; }
+    done
     if [[ "$state" == up ]]; then
         stack_down "$stack"
         return
@@ -285,10 +324,14 @@ docker_stop() {
 }
 
 toggle_docker() {
-    case "${STATE[docker]}" in
-        missing) MSG="No docker service found on this system."; return ;;
-    esac
-    [[ $EUID -eq 0 ]] || { MSG="Starting/stopping needs root. Run: sudo weser tui"; return; }
+    [[ $EUID -eq 0 ]] || { MSG="Installing, starting and stopping need root. Run: sudo weser tui"; return; }
+    if ! command -v docker &>/dev/null; then
+        ask "Install Docker? [y/N]"
+        [[ "$ANSWER" == [yY] ]] || return
+        if run_installer docker; then MSG="Docker is installed."; else MSG="Docker installation failed or was cancelled."; fi
+        return
+    fi
+    [[ "${STATE[docker]}" != missing ]] || { MSG="No docker service found on this system."; return; }
     if [[ "${STATE[docker]}" == up ]]; then
         ask "Stop Docker and its running containers? [y/N]"
         [[ "$ANSWER" == [yY] ]] && run "stop docker" docker_stop
@@ -360,15 +403,29 @@ draw() {
     out=$'\e[H\e[1m'"${line:0:cols}"$'\e[0m\e[K\n'
     for ((i = TOP; i < TOP + height; i++)); do out+="${lines[i]:-}"$'\e[K\n'; done
     out+=$'\e[K\n'"${MSG:0:cols}"$'\e[K\n'
-    line="up/down select  enter start/stop, on/off  r refresh  q quit"
+    line="up/down select  enter install, start/stop, on/off  r refresh  q quit"
     out+="${line:0:cols}"$'\e[K'
     printf '%s' "$out"
 }
 
-cleanup() {
+enter_screen() {
+    stty -echo
+    printf '\e[?1049h\e[?25l\e[2J\e[HLoading...'
+}
+
+leave_screen() {
     printf '\e[?25h\e[?1049l'
     stty "$STTY_SAVED"
+}
+
+cleanup() {
+    leave_screen
     rm -rf "$TMP"
+}
+
+# The service name contains the PHP version, which an installation can change.
+find_fpm_service() {
+    SVC[php-fpm]=$(php_fpm_service_candidates "$(php -n -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;' 2>/dev/null)" | xargs)
 }
 
 main() {
@@ -376,14 +433,13 @@ main() {
     [[ -t 0 && -t 1 ]] || die "weser tui needs an interactive terminal."
     command -v curl &>/dev/null || die "curl is required to check the websites."
     detect_distro
-    SVC[php-fpm]=$(php_fpm_service_candidates "$(php -n -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;' 2>/dev/null)" | xargs)
+    find_fpm_service
 
     TMP=$(mktemp -d) || die "cannot create a temporary directory."
     STTY_SAVED=$(stty -g)
     trap cleanup EXIT
     trap 'exit 130' INT TERM HUP
-    stty -echo
-    printf '\e[?1049h\e[?25l\e[HLoading...'
+    enter_screen
 
     local key rest rc
     refresh

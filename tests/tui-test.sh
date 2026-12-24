@@ -35,6 +35,20 @@ printf '    listen 8080 ssl;\n' > "$TMP/nginx"; printf '<VirtualHost *:8443>\n' 
 check "nginx port"  8080 "$(vhost_port "$TMP/nginx")"
 check "apache port" 8443 "$(vhost_port "$TMP/apache")"
 
+# Installing: answers and installer are faked
+ask() { MSG="$1"; ANSWER="$REPLY_WITH"; }
+run_installer() { echo "install:$1" >> "$TMP/calls"; return "$INSTALL_RC"; }
+INSTALL_RC=0
+set_state missing missing missing missing
+REPLY_WITH=n; install_stack lemp; check "declined install does nothing" "" "$(calls)"
+REPLY_WITH=y; install_stack lemp; check "install without conflict" "install:lemp" "$(calls)"
+set_state up missing up missing
+install_stack lemp; check "install stops the other web server first" "stop:apache2 install:lemp" "$(calls)"
+INSTALL_RC=1; svc() { echo "$1:$2" >> "$TMP/calls"; STATE[apache]=down; }
+set_state up missing up missing
+install_stack lemp; check "failed install restarts the other web server" "stop:apache2 install:lemp start:apache2" "$(calls)"
+svc() { echo "$1:$2" >> "$TMP/calls"; }
+
 # Websites on/off, for both config layouts
 nginx() { [[ -z "${BAD:-}" ]] || { echo "nginx: [emerg] broken"; return 1; }; }
 apachectl() { :; }

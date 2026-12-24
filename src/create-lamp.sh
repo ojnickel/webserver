@@ -89,4 +89,4 @@ esac
 finish_mariadb
 
 echo "LAMP server setup complete with PHP $PHP_VERSION."
-[[ "$DISTRO" != "arch" ]] && echo "Access phpMyAdmin at http://localhost/phpmyadmin."
+[[ "$DISTRO" == "arch" ]] || echo "Access phpMyAdmin at http://localhost/phpmyadmin."
